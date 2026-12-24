@@ -43,3 +43,10 @@ Committed hard-offset stationery shadows (no soft blurred SaaS shadows):
   ```
   with `<canvas className="absolute inset-0 h-full w-full" />` so the entire page and bottom pagination dock are always visible without scrolling.
 - **RTL / LTR**: Always use logical properties (`start`/`end`, `ms-`/`me-`, `ps-`/`pe-`, `border-e-`), mirror directional icons with `rtl:rotate-180`, and flip range slider gradients in `[dir='rtl']`.
+
+## Signed-In Library Home (`/home`)
+- **Auth-Aware Brand Routing**: The brand icon in `StudioHeader`, `LandingPage`, and `LegalPage` routes to `/home` when signed in and `/` when signed out. `AuthPage` defaults `?next=` to `/home`. Unauthenticated visits to `/home` redirect to `/`.
+- **Welcome Hero Card**: `.studio-card bg-[#fcf8e8]` with Caveat kicker (`text-[#2347a8]`), primary actions (`New note`, `Import PDF`, `Open Studio`), and a 4-column compact stats strip (`tabular-nums`).
+- **Filter & View Toolbar**: Pill container (`border-2 border-[#1e242b] bg-[#f7f5f0] shadow-[2px_2px_0px_#1e242b]`) using a Framer Motion `layoutId="home-filter-pill"` active indicator, paired with search input, sort select, and grid/list toggle.
+- **Miniature Sheet Preview Cards (`SheetPreviewCard`)**: Wrapped in `InteractiveCard` (`tiltAmount={3.5}`). Top preview (`h-44 border-b-2 border-[#1e242b]`) mirrors the manuscript's actual paper tint, line pattern (ruled/grid/dotted/blank/mockup tone), handwriting font, and ink color, with compact status pills (`Active` gold, `PDF` cobalt, `Exported` forest) and a soft bottom gradient fade into the paper tint.
+- **List View**: `.studio-card-sm` rows with a compact `h-12 w-10` paper swatch thumbnail (`Aa` / `أ`), metadata (`tabular-nums`), inline duplicate/delete actions, and an `Open` action button.

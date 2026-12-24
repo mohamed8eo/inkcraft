@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { Download, Eye, PenLine, SlidersHorizontal } from 'lucide-react';
@@ -9,10 +9,12 @@ import { AuthPromptModal, DocumentsDrawer, ExportModal } from './components/Moda
 import { StudioHeader } from './components/StudioHeader';
 import { t } from './data/i18n';
 import { useSeoMeta } from './lib/seo';
-import { supabase } from './lib/supabase';
+import { mapSupabaseUser, supabase } from './lib/supabase';
 import { AuthPage } from './pages/AuthPage';
+import { HomePage } from './pages/HomePage';
 import { LandingPage } from './pages/LandingPage';
 import { LegalPage } from './pages/LegalPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { useStudioStore } from './store/useStudioStore';
 import type { MobileTab } from './types/studio';
 
@@ -119,6 +121,7 @@ export function App() {
   const hydrate = useStudioStore((s) => s.hydrate);
   const uiLanguage = useStudioStore((s) => s.uiLanguage);
   const setUser = useStudioStore((s) => s.setUser);
+  const [authChecked, setAuthChecked] = useState(!supabase);
 
   useEffect(() => {
     hydrate();
@@ -131,30 +134,29 @@ export function App() {
 
   // Keep Supabase auth session synced when configured
   useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => {
-      const u = data.session?.user;
-      if (u) {
-        setUser({
-          id: u.id,
-          email: u.email ?? '',
-          name: (u.user_metadata?.full_name as string | undefined) || u.email?.split('@')[0] || 'User',
-          avatarUrl: u.user_metadata?.avatar_url as string | undefined,
-          provider: (u.app_metadata?.provider as 'email' | 'google' | 'github' | undefined) ?? 'email',
-        });
-      }
-    });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+    if (!supabase) {
+      setAuthChecked(true);
+      return;
+    }
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        const u = data.session?.user;
+        if (u) {
+          setUser(mapSupabaseUser(u));
+        }
+      })
+      .finally(() => {
+        setAuthChecked(true);
+      });
+    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
       const u = session?.user;
       if (u) {
-        setUser({
-          id: u.id,
-          email: u.email ?? '',
-          name: (u.user_metadata?.full_name as string | undefined) || u.email?.split('@')[0] || 'User',
-          avatarUrl: u.user_metadata?.avatar_url as string | undefined,
-          provider: (u.app_metadata?.provider as 'email' | 'google' | 'github' | undefined) ?? 'email',
-        });
+        setUser(mapSupabaseUser(u));
+      } else if (event === 'SIGNED_OUT') {
+        setUser(null);
       }
+      setAuthChecked(true);
     });
     return () => listener.subscription.unsubscribe();
   }, [setUser]);
@@ -164,8 +166,10 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<LandingPage />} />
+          <Route path="/home" element={<HomePage authChecked={authChecked} />} />
           <Route path="/studio" element={<StudioWorkspace />} />
           <Route path="/auth" element={<AuthPage />} />
+          <Route path="/profile" element={<ProfilePage authChecked={authChecked} />} />
           <Route path="/privacy" element={<LegalPage kind="privacy" />} />
           <Route path="/terms" element={<LegalPage kind="terms" />} />
           <Route path="*" element={<Navigate to="/" replace />} />

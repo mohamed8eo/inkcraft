@@ -33,8 +33,8 @@ export const AdSlot: React.FC<AdSlotProps> = ({
   useEffect(() => {
     if (!canRenderLive || pushedRef.current) return;
     try {
-      // Load AdSense script lazily once
-      if (!document.querySelector('script[data-inkcraft-adsense]')) {
+      // Load AdSense script lazily once (skip if already in index.html)
+      if (!document.querySelector('script[src*="adsbygoogle.js"]')) {
         const s = document.createElement('script');
         s.async = true;
         s.crossOrigin = 'anonymous';

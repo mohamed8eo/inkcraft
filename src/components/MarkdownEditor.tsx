@@ -23,6 +23,7 @@ import {
 import { t } from '../data/i18n';
 import { extractPdfToMarkdown, type PdfExtractResult } from '../engine/pdfImporter';
 import { countWordsAndChars } from '../engine/prng';
+import { checkRateLimit, formatWaitTime } from '../lib/security';
 import { useStudioStore } from '../store/useStudioStore';
 
 export const MarkdownEditor: React.FC = () => {
@@ -31,6 +32,7 @@ export const MarkdownEditor: React.FC = () => {
     s.manuscripts.find((m) => m.id === s.activeId) ?? s.manuscripts[0]
   );
   const updateActiveContent = useStudioStore((s) => s.updateActiveContent);
+  const markActiveSource = useStudioStore((s) => s.markActiveSource);
   const undoContent = useStudioStore((s) => s.undoContent);
   const redoContent = useStudioStore((s) => s.redoContent);
   const canUndo = useStudioStore((s) => s.historyPast.length > 0);
@@ -41,6 +43,7 @@ export const MarkdownEditor: React.FC = () => {
 
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfResult, setPdfResult] = useState<PdfExtractResult | null>(null);
+  const [pdfFileName, setPdfFileName] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
 
   const { words, chars } = countWordsAndChars(active.content);
@@ -80,12 +83,31 @@ export const MarkdownEditor: React.FC = () => {
     e.target.value = '';
     if (!file) return;
     setPdfError(null);
+
+    const rate = checkRateLimit('pdf');
+    if (!rate.allowed) {
+      setPdfError(
+        `${t(uiLanguage, 'rateLimitedTitle')}: ${t(uiLanguage, 'rateLimitedPrefix')} ${formatWaitTime(rate.retryAfterSeconds, uiLanguage)} ${t(uiLanguage, 'rateLimitedSuffix')}`
+      );
+      return;
+    }
+
     setPdfLoading(true);
     try {
       const result = await extractPdfToMarkdown(file);
+      setPdfFileName(file.name);
       setPdfResult(result);
-    } catch {
-      setPdfError(t(uiLanguage, 'pdfReadError'));
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'invalid_type') {
+        setPdfError(t(uiLanguage, 'pdfInvalidType'));
+      } else if (code === 'file_too_large') {
+        setPdfError(t(uiLanguage, 'pdfTooLarge'));
+      } else if (code === 'too_many_pages') {
+        setPdfError(t(uiLanguage, 'pdfTooManyPages'));
+      } else {
+        setPdfError(t(uiLanguage, 'pdfReadError'));
+      }
     } finally {
       setPdfLoading(false);
     }
@@ -102,6 +124,8 @@ export const MarkdownEditor: React.FC = () => {
       const sep = active.content.trim() ? '\n\n' : '';
       updateActiveContent(active.content + sep + pdfResult.markdown);
     }
+    markActiveSource({ sourceType: 'pdf', sourceFileName: pdfFileName ?? undefined });
+    setPdfFileName(null);
     setPdfResult(null);
   };
 

@@ -92,11 +92,17 @@ export interface StudioActions {
 
   // Manuscript CRUD
   selectManuscript: (id: string) => void;
-  createManuscript: (title?: string, content?: string) => void;
+  createManuscript: (
+    title?: string,
+    content?: string,
+    meta?: { sourceType?: 'note' | 'pdf'; sourceFileName?: string }
+  ) => void;
   duplicateManuscript: (id: string) => void;
   deleteManuscript: (id: string) => void;
   updateActiveTitle: (title: string) => void;
   updateActiveContent: (content: string) => void;
+  markActiveSource: (meta: { sourceType: 'note' | 'pdf'; sourceFileName?: string }) => void;
+  markActiveExported: () => void;
   rewriteSeed: () => void;
 
   // Style mutations on active manuscript
@@ -252,11 +258,13 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
       schedulePersist(getState);
     },
 
-    createManuscript: (title, content) => {
+    createManuscript: (title, content, meta) => {
       const m = createDefaultManuscript(
         title ?? (getState().uiLanguage === 'ar' ? 'مستند جديد' : 'Untitled manuscript'),
         content ?? ''
       );
+      if (meta?.sourceType) m.sourceType = meta.sourceType;
+      if (meta?.sourceFileName) m.sourceFileName = meta.sourceFileName;
       setState((s) => ({
         manuscripts: [m, ...s.manuscripts],
         activeId: m.id,
@@ -301,6 +309,13 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
     },
 
     updateActiveTitle: (title) => mutateActive((m) => ({ ...m, title })),
+    markActiveSource: (meta) =>
+      mutateActive((m) => ({
+        ...m,
+        sourceType: meta.sourceType,
+        sourceFileName: meta.sourceFileName,
+      })),
+    markActiveExported: () => mutateActive((m) => ({ ...m, lastExportedAt: Date.now() })),
     updateActiveContent: (content) => {
       const prev = getState().getActiveManuscript().content;
       if (prev === content) return;

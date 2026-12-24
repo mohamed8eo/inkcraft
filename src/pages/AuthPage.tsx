@@ -1,8 +1,16 @@
 import React, { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Feather, Github, Globe, Loader2, Mail, ShieldCheck } from 'lucide-react';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, Github, Globe, Loader2, Mail, ShieldCheck } from 'lucide-react';
+import { BrandMark } from '../components/BrandMark';
 import { t } from '../data/i18n';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { TurnstileWidget } from '../components/TurnstileWidget';
+import {
+  checkRateLimit,
+  formatWaitTime,
+  isTurnstileConfigured,
+  verifyTurnstileToken,
+} from '../lib/security';
+import { isSupabaseConfigured, mapSupabaseUser, supabase } from '../lib/supabase';
 import { useSeoMeta } from '../lib/seo';
 import { useStudioStore } from '../store/useStudioStore';
 
@@ -18,7 +26,8 @@ export const AuthPage: React.FC = () => {
 
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const nextPath = params.get('next') || '/studio';
+  const nextPath = params.get('next') || '/home';
+  const postSignInPath = '/home';
 
   const setUser = useStudioStore((s) => s.setUser);
   const user = useStudioStore((s) => s.user);
@@ -29,6 +38,16 @@ export const AuthPage: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaReset, setCaptchaReset] = useState(0);
+
+  const resetCaptcha = () => {
+    setCaptchaToken('');
+    setCaptchaReset((n) => n + 1);
+  };
+
+  const rateLimitMessage = (seconds: number) =>
+    `${t(uiLanguage, 'rateLimitedTitle')}: ${t(uiLanguage, 'rateLimitedPrefix')} ${formatWaitTime(seconds, uiLanguage)} ${t(uiLanguage, 'rateLimitedSuffix')}`;
 
   const finishDemoSignIn = (provider: 'email' | 'google' | 'github' | 'demo') => {
     const cleanEmail = email.trim() || 'student@inkcraft.app';
@@ -38,44 +57,65 @@ export const AuthPage: React.FC = () => {
       name: cleanEmail.split('@')[0] || (uiLanguage === 'ar' ? 'طالب' : 'Student'),
       provider,
     });
-    navigate(nextPath);
+    navigate(postSignInPath);
   };
 
   const handleEmailAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setInfo(null);
+
+    const rate = checkRateLimit('auth');
+    if (!rate.allowed) {
+      setError(rateLimitMessage(rate.retryAfterSeconds));
+      return;
+    }
+
+    if (isTurnstileConfigured && !captchaToken) {
+      setError(t(uiLanguage, 'turnstileRequired'));
+      return;
+    }
+
     if (!isSupabaseConfigured || !supabase) {
       finishDemoSignIn('demo');
       return;
     }
     setBusy(true);
     try {
+      if (isTurnstileConfigured) {
+        const verification = await verifyTurnstileToken(captchaToken, 'auth');
+        if (!verification.ok) {
+          if (verification.error === 'rate_limited' && verification.retryAfter) {
+            throw new Error(rateLimitMessage(verification.retryAfter));
+          }
+          throw new Error(t(uiLanguage, 'turnstileFailed'));
+        }
+      }
+
       if (mode === 'signup') {
-        const { error: err } = await supabase.auth.signUp({ email, password });
+        const { error: err } = await supabase.auth.signUp({
+          email,
+          password,
+          options: captchaToken ? { captchaToken } : undefined,
+        });
         if (err) throw err;
         setInfo(t(uiLanguage, 'authCheckEmail'));
+        resetCaptcha();
       } else {
         const { data, error: err } = await supabase.auth.signInWithPassword({
           email,
           password,
+          options: captchaToken ? { captchaToken } : undefined,
         });
         if (err) throw err;
         if (data.user) {
-          setUser({
-            id: data.user.id,
-            email: data.user.email ?? email,
-            name:
-              (data.user.user_metadata?.full_name as string | undefined) ||
-              (data.user.email ?? email).split('@')[0],
-            avatarUrl: data.user.user_metadata?.avatar_url as string | undefined,
-            provider: 'email',
-          });
-          navigate(nextPath);
+          setUser(mapSupabaseUser(data.user));
+          navigate(postSignInPath);
         }
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : t(uiLanguage, 'authFailed'));
+      resetCaptcha();
     } finally {
       setBusy(false);
     }
@@ -83,6 +123,13 @@ export const AuthPage: React.FC = () => {
 
   const handleOAuth = async (provider: 'google' | 'github') => {
     setError(null);
+
+    const rate = checkRateLimit('auth');
+    if (!rate.allowed) {
+      setError(rateLimitMessage(rate.retryAfterSeconds));
+      return;
+    }
+
     if (!isSupabaseConfigured || !supabase) {
       finishDemoSignIn('demo');
       return;
@@ -92,7 +139,7 @@ export const AuthPage: React.FC = () => {
       const { error: err } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
-          redirectTo: `${window.location.origin}${nextPath}`,
+          redirectTo: `${window.location.origin}${postSignInPath}`,
         },
       });
       if (err) throw err;
@@ -103,10 +150,9 @@ export const AuthPage: React.FC = () => {
     }
   };
 
-  const handleSignOut = async () => {
-    if (supabase) await supabase.auth.signOut().catch(() => {});
-    setUser(null);
-  };
+  if (user) {
+    return <Navigate to="/profile" replace />;
+  }
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-4">
@@ -117,7 +163,11 @@ export const AuthPage: React.FC = () => {
             className="inline-flex items-center gap-1.5 text-sm font-bold text-[#1b2026] hover:text-[#2347a8]"
           >
             <ArrowLeft className="h-4 w-4 rtl:rotate-180" />
-            <span>{nextPath === '/' ? t(uiLanguage, 'backToHome') : t(uiLanguage, 'backToStudio')}</span>
+            <span>
+              {nextPath === '/' || nextPath === '/home'
+                ? t(uiLanguage, 'backToHome')
+                : t(uiLanguage, 'backToStudio')}
+            </span>
           </Link>
           <button
             type="button"
@@ -132,49 +182,16 @@ export const AuthPage: React.FC = () => {
 
         <div className="studio-card p-6 space-y-5">
           <div className="flex flex-col items-center text-center gap-2">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-[#1e242b] bg-[#1e242b] text-[#ecd66d] shadow-[2px_2px_0px_#ecd66d]">
-              <Feather className="h-6 w-6" />
-            </div>
+            <BrandMark className="h-12 w-12" />
             <h1 className="text-2xl font-extrabold text-[#1b2026]">
-              {user
-                ? t(uiLanguage, 'authAccountTitle')
-                : mode === 'signin'
-                  ? t(uiLanguage, 'authSignInTitle')
-                  : t(uiLanguage, 'authSignUpTitle')}
+              {mode === 'signin'
+                ? t(uiLanguage, 'authSignInTitle')
+                : t(uiLanguage, 'authSignUpTitle')}
             </h1>
             <p className="text-xs text-[#5c636d]">{t(uiLanguage, 'authSubtitle')}</p>
           </div>
 
-          {user ? (
-            <div className="space-y-4 text-center">
-              <div className="rounded-xl border-2 border-[#1e242b] bg-[#ebe7dc] p-4">
-                <div className="text-sm font-extrabold text-[#1b2026]">{user.name}</div>
-                <div className="text-xs text-[#5c636d]" dir="ltr">{user.email}</div>
-                {user.provider === 'demo' && (
-                  <div className="mt-2 inline-block rounded-full border border-[#1e242b]/30 bg-[#ecd66d]/70 px-2.5 py-0.5 text-[10px] font-bold">
-                    {t(uiLanguage, 'authLocalSession')}
-                  </div>
-                )}
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => navigate('/studio')}
-                  className="studio-btn flex-1 bg-[#245c43] py-2.5 text-sm font-bold text-white"
-                >
-                  {t(uiLanguage, 'openStudio')}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="studio-btn bg-white px-4 py-2.5 text-sm font-bold text-[#8e222e]"
-                >
-                  {t(uiLanguage, 'signOut')}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
+          <>
               {!isSupabaseConfigured && (
                 <div className="rounded-xl border border-[#1e242b]/30 bg-[#fcf5d3] px-3 py-2 text-[11px] leading-snug text-[#1b2026]">
                   <strong>{t(uiLanguage, 'authPreviewModeLabel')}</strong>{' '}
@@ -250,6 +267,17 @@ export const AuthPage: React.FC = () => {
                   />
                 </div>
 
+                <TurnstileWidget
+                  action="auth"
+                  resetSignal={captchaReset}
+                  onVerify={(token) => {
+                    setCaptchaToken(token);
+                    setError(null);
+                  }}
+                  onExpire={() => setCaptchaToken('')}
+                  onError={() => setCaptchaToken('')}
+                />
+
                 {error && (
                   <p className="rounded-lg border border-[#8e222e]/40 bg-[#fde8e8] px-3 py-2 text-xs font-medium text-[#8e222e]">
                     {error}
@@ -298,8 +326,7 @@ export const AuthPage: React.FC = () => {
                   <span>{t(uiLanguage, 'authNoCard')}</span>
                 </span>
               </div>
-            </>
-          )}
+          </>
         </div>
       </div>
     </div>

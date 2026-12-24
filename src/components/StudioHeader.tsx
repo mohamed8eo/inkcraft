@@ -1,6 +1,8 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, Check, Download, Feather, Globe, Loader2, User } from 'lucide-react';
+import { BookOpen, Check, Download, Globe, Loader2 } from 'lucide-react';
+import { BrandMark } from './BrandMark';
+import { UserAvatar } from './UserAvatar';
 import { t } from '../data/i18n';
 import { useStudioStore } from '../store/useStudioStore';
 
@@ -22,10 +24,12 @@ export const StudioHeader: React.FC = () => {
       <div className="mx-auto flex h-16 max-w-[1800px] items-center justify-between gap-2 px-3 sm:px-5">
         {/* Left: Brand + My manuscripts */}
         <div className="flex items-center gap-2.5 sm:gap-4 min-w-0">
-          <Link to="/" className="flex items-center gap-2 shrink-0" title={t(uiLanguage, 'backToHome')}>
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border-2 border-[#1e242b] bg-[#1e242b] text-[#ecd66d] shadow-[2px_2px_0px_#ecd66d]">
-              <Feather className="h-5 w-5" strokeWidth={2.4} />
-            </div>
+          <Link
+            to={user ? '/home' : '/'}
+            className="flex items-center gap-2 shrink-0"
+            title={user ? t(uiLanguage, 'navHome') : t(uiLanguage, 'backToHome')}
+          >
+            <BrandMark className="h-10 w-10" />
             <div className="hidden sm:flex flex-col leading-tight">
               <span className="text-[16px] font-extrabold tracking-tight text-[#1b2026]">
                 {t(uiLanguage, 'brand')}
@@ -84,11 +88,16 @@ export const StudioHeader: React.FC = () => {
           </button>
 
           <Link
-            to="/auth?next=/studio"
+            to={user ? '/profile' : '/auth?next=/studio'}
             className="studio-btn flex items-center gap-1.5 bg-white px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-[#1b2026]"
             title={user ? `${t(uiLanguage, 'signedInAs')} ${user.email}` : t(uiLanguage, 'authPromptCta')}
           >
-            <User className="h-4 w-4" />
+            <UserAvatar
+              avatarUrl={user?.avatarUrl}
+              name={user?.name}
+              className="h-5 w-5"
+              iconClassName="h-4 w-4"
+            />
             <span className="hidden md:inline">
               {user ? user.name.split(' ')[0] : t(uiLanguage, 'signIn')}
             </span>

@@ -1,12 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { animate, motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import {
   ArrowRight,
   BookOpen,
   Check,
   ChevronDown,
-  Feather,
   FileUp,
   Globe,
   Languages,
@@ -15,7 +14,9 @@ import {
   Upload,
 } from 'lucide-react';
 import { AdSlot } from '../components/AdSlot';
-import { InteractiveCard, RevealOnScroll } from '../components/MotionPrimitives';
+import { BrandMark } from '../components/BrandMark';
+import { CursorDeskGlow, InteractiveCard, RevealOnScroll } from '../components/MotionPrimitives';
+import { UserAvatar } from '../components/UserAvatar';
 import { HANDWRITING_FACES, INK_COLORS } from '../data/catalog';
 import { LANDING_LISTS, t } from '../data/i18n';
 import { useSeoMeta } from '../lib/seo';
@@ -44,6 +45,48 @@ export const LandingPage: React.FC = () => {
   const [miniFaceId, setMiniFaceId] = useState<string>(isAr ? 'aref-ruqaa' : 'caveat');
   const [miniInk, setMiniInk] = useState('#193b8f');
   const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [activeNav, setActiveNav] = useState<string>('');
+  const [hoveredNav, setHoveredNav] = useState<string | null>(null);
+
+  // Hero floating badges mouse parallax
+  const parallaxX = useMotionValue(0);
+  const parallaxY = useMotionValue(0);
+  const badgeAX = useSpring(parallaxX, { stiffness: 140, damping: 18 });
+  const badgeAY = useSpring(parallaxY, { stiffness: 140, damping: 18 });
+  const badgeBX = useTransform(badgeAX, (v) => -v * 0.78);
+  const badgeBY = useTransform(badgeAY, (v) => -v * 0.85);
+
+  const handleHeroPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.pointerType !== 'mouse') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / rect.width - 0.5;
+    const ny = (e.clientY - rect.top) / rect.height - 0.5;
+    parallaxX.set(nx * 18);
+    parallaxY.set(ny * 14);
+  };
+
+  const handleHeroPointerLeave = () => {
+    parallaxX.set(0);
+    parallaxY.set(0);
+  };
+
+  const scrollToSection = (e: React.MouseEvent<HTMLAnchorElement>, sectionId: string) => {
+    e.preventDefault();
+    const el = document.getElementById(sectionId);
+    if (!el) return;
+    setActiveNav(sectionId);
+    const headerOffset = 72;
+    const targetY = Math.max(0, el.getBoundingClientRect().top + window.scrollY - headerOffset);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      window.scrollTo(0, targetY);
+      return;
+    }
+    animate(window.scrollY, targetY, {
+      duration: 0.72,
+      ease: [0.22, 1, 0.36, 1],
+      onUpdate: (latest) => window.scrollTo(0, latest),
+    });
+  };
 
   const displayedMiniText = miniText ?? t(uiLanguage, 'miniStudioDefaultText');
 
@@ -65,32 +108,52 @@ export const LandingPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="relative min-h-screen flex flex-col">
+      <CursorDeskGlow />
       {/* Top Navigation */}
       <header className="sticky top-0 z-30 border-b-2 border-[#1e242b] bg-[#f7f5f0]/95 backdrop-blur-sm">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-          <Link to="/" className="flex items-center gap-2 shrink-0">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-[#1e242b] bg-[#1e242b] text-[#ecd66d] shadow-[2px_2px_0px_#ecd66d]">
-              <Feather className="h-5 w-5" strokeWidth={2.4} />
-            </div>
+          <Link
+            to={user ? '/home' : '/'}
+            className="flex items-center gap-2 shrink-0"
+            title={user ? t(uiLanguage, 'navHome') : t(uiLanguage, 'brand')}
+          >
+            <BrandMark className="h-9 w-9" />
             <span className="text-lg font-extrabold tracking-tight text-[#1b2026]">
               {t(uiLanguage, 'brand')}
             </span>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-bold text-[#1b2026]">
-            <a href="#try" className="hover:text-[#2347a8]">
-              {t(uiLanguage, 'navLivePreview')}
-            </a>
-            <a href="#how" className="hover:text-[#2347a8]">
-              {t(uiLanguage, 'navHowItWorks')}
-            </a>
-            <a href="#free" className="hover:text-[#2347a8]">
-              {t(uiLanguage, 'navWhyFree')}
-            </a>
-            <a href="#faq" className="hover:text-[#2347a8]">
-              {t(uiLanguage, 'navFaq')}
-            </a>
+          <nav
+            onPointerLeave={() => setHoveredNav(null)}
+            className="hidden md:flex items-center gap-1 text-sm font-bold text-[#1b2026]"
+          >
+            {[
+              { id: 'try', label: t(uiLanguage, 'navLivePreview') },
+              { id: 'how', label: t(uiLanguage, 'navHowItWorks') },
+              { id: 'free', label: t(uiLanguage, 'navWhyFree') },
+              { id: 'faq', label: t(uiLanguage, 'navFaq') },
+            ].map((link) => {
+              const highlighted = (hoveredNav ?? activeNav) === link.id;
+              return (
+                <a
+                  key={link.id}
+                  href={`#${link.id}`}
+                  onClick={(e) => scrollToSection(e, link.id)}
+                  onPointerEnter={() => setHoveredNav(link.id)}
+                  className="relative px-3 py-1.5 rounded-full transition-colors hover:text-[#2347a8]"
+                >
+                  {highlighted && (
+                    <motion.span
+                      layoutId="nav-active-pill"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 -z-10 rounded-full bg-[#ecd66d]/65 border border-[#1e242b]/25"
+                    />
+                  )}
+                  <span className="relative z-10">{link.label}</span>
+                </a>
+              );
+            })}
           </nav>
 
           <div className="flex items-center gap-2">
@@ -104,10 +167,18 @@ export const LandingPage: React.FC = () => {
               <span>{uiLanguage === 'en' ? 'العربية' : 'EN'}</span>
             </button>
             <Link
-              to="/auth"
-              className="studio-btn bg-white px-3 py-1.5 text-xs sm:text-sm font-bold text-[#1b2026]"
+              to={user ? '/profile' : '/auth'}
+              className="studio-btn flex items-center gap-1.5 bg-white px-3 py-1.5 text-xs sm:text-sm font-bold text-[#1b2026]"
             >
-              {user ? user.name.split(' ')[0] : t(uiLanguage, 'signIn')}
+              {user && (
+                <UserAvatar
+                  avatarUrl={user.avatarUrl}
+                  name={user.name}
+                  className="h-5 w-5"
+                  iconClassName="h-3.5 w-3.5"
+                />
+              )}
+              <span>{user ? user.name.split(' ')[0] : t(uiLanguage, 'signIn')}</span>
             </Link>
             <Link
               to="/studio"
@@ -121,7 +192,11 @@ export const LandingPage: React.FC = () => {
       </header>
 
       {/* Hero Section */}
-      <section className="mx-auto w-full max-w-6xl px-4 sm:px-6 pt-12 pb-14 lg:pt-16 lg:pb-20">
+      <section
+        onPointerMove={handleHeroPointerMove}
+        onPointerLeave={handleHeroPointerLeave}
+        className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6 pt-12 pb-14 lg:pt-16 lg:pb-20"
+      >
         <div className="grid items-center gap-10 lg:grid-cols-[1.15fr_0.85fr]">
           <motion.div
             initial={{ opacity: 0, y: 16 }}
@@ -160,6 +235,7 @@ export const LandingPage: React.FC = () => {
               </Link>
               <a
                 href="#try"
+                onClick={(e) => scrollToSection(e, 'try')}
                 className="studio-btn bg-white px-5 py-3 text-sm sm:text-base font-bold text-[#1b2026]"
               >
                 {t(uiLanguage, 'heroCtaSecondary')}
@@ -230,15 +306,19 @@ export const LandingPage: React.FC = () => {
                 </div>
               </div>
             </InteractiveCard>
-            <span
+            <motion.span
               dir="ltr"
+              style={{ x: badgeAX, y: badgeAY }}
               className="pointer-events-none absolute -top-3 -end-3 z-20 rounded-lg border-2 border-[#1e242b] bg-[#ecd66d] px-2.5 py-1 text-xs font-extrabold shadow-[2px_2px_0px_#1e242b] rotate-3"
             >
               {t(uiLanguage, 'heroBadgeFormats')}
-            </span>
-            <span className="pointer-events-none absolute -bottom-3 -start-3 z-20 rounded-lg border-2 border-[#1e242b] bg-white px-2.5 py-1 text-xs font-extrabold shadow-[2px_2px_0px_#1e242b] -rotate-2">
+            </motion.span>
+            <motion.span
+              style={{ x: badgeBX, y: badgeBY }}
+              className="pointer-events-none absolute -bottom-3 -start-3 z-20 rounded-lg border-2 border-[#1e242b] bg-white px-2.5 py-1 text-xs font-extrabold shadow-[2px_2px_0px_#1e242b] -rotate-2"
+            >
               {t(uiLanguage, 'heroBadgeLangs')}
-            </span>
+            </motion.span>
           </motion.div>
         </div>
       </section>
@@ -261,7 +341,7 @@ export const LandingPage: React.FC = () => {
       </div>
 
       {/* Live Interactive Mini-Studio */}
-      <section id="try" className="mx-auto w-full max-w-6xl px-4 sm:px-6 py-16">
+      <section id="try" className="relative z-10 scroll-mt-20 mx-auto w-full max-w-6xl px-4 sm:px-6 py-16">
         <RevealOnScroll className="mb-6 space-y-1">
           <div
             className="text-xl font-semibold text-[#2347a8]"
@@ -380,7 +460,7 @@ export const LandingPage: React.FC = () => {
       </RevealOnScroll>
 
       {/* How It Works */}
-      <section id="how" className="mx-auto w-full max-w-6xl px-4 sm:px-6 py-12">
+      <section id="how" className="relative z-10 scroll-mt-20 mx-auto w-full max-w-6xl px-4 sm:px-6 py-12">
         <RevealOnScroll>
           <h2 className="mb-6 text-2xl sm:text-3xl font-extrabold tracking-tight text-[#1b2026]">
             {t(uiLanguage, 'howTitle')}
@@ -466,7 +546,7 @@ export const LandingPage: React.FC = () => {
       </section>
 
       {/* 100% Free Forever Section */}
-      <section id="free" className="mx-auto w-full max-w-4xl px-4 sm:px-6 py-14">
+      <section id="free" className="relative z-10 scroll-mt-20 mx-auto w-full max-w-4xl px-4 sm:px-6 py-14">
         <RevealOnScroll>
           <InteractiveCard tiltAmount={2.5} className="rounded-[18px]">
             <div className="studio-card overflow-hidden bg-[#fcf8e8] p-6 sm:p-8">
@@ -512,7 +592,7 @@ export const LandingPage: React.FC = () => {
       </section>
 
       {/* FAQ */}
-      <section id="faq" className="mx-auto w-full max-w-3xl px-4 sm:px-6 pb-16">
+      <section id="faq" className="relative z-10 scroll-mt-20 mx-auto w-full max-w-3xl px-4 sm:px-6 pb-16">
         <RevealOnScroll>
           <h2 className="mb-6 text-center text-3xl font-extrabold text-[#1b2026]">
             {t(uiLanguage, 'faqTitle')}
@@ -581,7 +661,7 @@ export const LandingPage: React.FC = () => {
         <div className="mx-auto flex max-w-6xl flex-col sm:flex-row justify-between gap-6">
           <div className="space-y-2 max-w-sm">
             <div className="flex items-center gap-2 font-extrabold text-white">
-              <Feather className="h-4 w-4 text-[#ecd66d]" />
+              <BrandMark className="h-6 w-6" />
               <span>{t(uiLanguage, 'brand')}</span>
             </div>
             <p className="text-xs leading-relaxed text-[#9aa2ae]">
@@ -608,7 +688,11 @@ export const LandingPage: React.FC = () => {
                   </Link>
                 </li>
                 <li>
-                  <a href="#faq" className="hover:text-white">
+                  <a
+                    href="#faq"
+                    onClick={(e) => scrollToSection(e, 'faq')}
+                    className="hover:text-white"
+                  >
                     {t(uiLanguage, 'navFaq')}
                   </a>
                 </li>

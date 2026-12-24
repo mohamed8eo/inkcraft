@@ -4,8 +4,15 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Copy, Download, FileImage, FileText, FolderArchive, Lock, Plus, Trash2, X } from 'lucide-react';
 import { t } from '../data/i18n';
 import { exportAllPagesPdf, exportAllPagesZip, exportSinglePagePng } from '../engine/exporter';
+import {
+  checkRateLimit,
+  formatWaitTime,
+  isTurnstileConfigured,
+  verifyTurnstileToken,
+} from '../lib/security';
 import { useStudioStore } from '../store/useStudioStore';
 import { AdSlot } from './AdSlot';
+import { TurnstileWidget } from './TurnstileWidget';
 
 export const DocumentsDrawer: React.FC = () => {
   const uiLanguage = useStudioStore((s) => s.uiLanguage);
@@ -130,25 +137,62 @@ export const ExportModal: React.FC = () => {
     s.manuscripts.find((m) => m.id === s.activeId) ?? s.manuscripts[0]
   );
   const getAllFaces = useStudioStore((s) => s.getAllFaces);
+  const markActiveExported = useStudioStore((s) => s.markActiveExported);
 
   const [scale, setScale] = useState(2);
   const [busy, setBusy] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [progress, setProgress] = useState<{ cur: number; total: number } | null>(null);
+  const [securityError, setSecurityError] = useState<string | null>(null);
+  const [captchaToken, setCaptchaToken] = useState('');
+  const [captchaReset, setCaptchaReset] = useState(0);
 
   useEffect(() => {
     if (!open) {
       setCountdown(0);
       setBusy(false);
       setProgress(null);
+      setSecurityError(null);
+      setCaptchaToken('');
     }
   }, [open]);
 
   const face = getAllFaces().find((f) => f.id === active.typography.faceId) ?? getAllFaces()[0];
 
   const runExport = async (kind: 'png' | 'zip' | 'pdf') => {
+    setSecurityError(null);
+
+    const rate = checkRateLimit('export');
+    if (!rate.allowed) {
+      setSecurityError(
+        `${t(uiLanguage, 'rateLimitedTitle')}: ${t(uiLanguage, 'rateLimitedPrefix')} ${formatWaitTime(rate.retryAfterSeconds, uiLanguage)} ${t(uiLanguage, 'rateLimitedSuffix')}`
+      );
+      return;
+    }
+
+    if (isTurnstileConfigured && !captchaToken) {
+      setSecurityError(t(uiLanguage, 'turnstileRequired'));
+      return;
+    }
+
     setBusy(true);
     setProgress(null);
+
+    if (isTurnstileConfigured) {
+      const verification = await verifyTurnstileToken(captchaToken, 'export');
+      if (!verification.ok) {
+        setBusy(false);
+        setCaptchaToken('');
+        setCaptchaReset((n) => n + 1);
+        setSecurityError(
+          verification.error === 'rate_limited' && verification.retryAfter
+            ? `${t(uiLanguage, 'rateLimitedTitle')}: ${t(uiLanguage, 'rateLimitedPrefix')} ${formatWaitTime(verification.retryAfter, uiLanguage)} ${t(uiLanguage, 'rateLimitedSuffix')}`
+            : t(uiLanguage, 'turnstileFailed')
+        );
+        return;
+      }
+    }
+
     setCountdown(5);
 
     // Run respectful 5-second Export Wait ad countdown alongside local rendering
@@ -173,6 +217,7 @@ export const ExportModal: React.FC = () => {
       } else {
         await exportAllPagesPdf(active, face, scale, (cur, total) => setProgress({ cur, total }));
       }
+      markActiveExported();
       setOpen(false);
     } finally {
       setBusy(false);
@@ -241,6 +286,24 @@ export const ExportModal: React.FC = () => {
                 ))}
               </div>
             </div>
+
+            {/* Cloudflare Turnstile human verification */}
+            <TurnstileWidget
+              action="export"
+              resetSignal={captchaReset}
+              onVerify={(token) => {
+                setCaptchaToken(token);
+                setSecurityError(null);
+              }}
+              onExpire={() => setCaptchaToken('')}
+              onError={() => setCaptchaToken('')}
+            />
+
+            {securityError && (
+              <p className="rounded-lg border border-[#8e222e]/40 bg-[#fde8e8] px-3 py-2 text-xs font-medium text-[#8e222e]">
+                {securityError}
+              </p>
+            )}
 
             {/* Action cards */}
             <div className="space-y-2.5">

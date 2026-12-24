@@ -102,6 +102,9 @@ export interface Manuscript {
   direction: 'auto' | 'ltr' | 'rtl';
   updatedAt: number;
   seed: number;
+  sourceType?: 'note' | 'pdf';
+  sourceFileName?: string;
+  lastExportedAt?: number;
   typography: TypographyConfig;
   paper: PaperConfig;
   realism: RealismProfile;

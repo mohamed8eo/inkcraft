@@ -1,6 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 // Bundle worker via Vite URL import so PDF extraction works offline/locally
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { MAX_PDF_PAGES, validatePdfFile } from '../lib/security';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
@@ -27,9 +28,16 @@ interface ParsedLine {
  * soft-wrapped lines into natural Markdown paragraphs, headings, and lists.
  */
 export async function extractPdfToMarkdown(file: File): Promise<PdfExtractResult> {
+  const fileError = validatePdfFile(file);
+  if (fileError) {
+    throw new Error(fileError);
+  }
   const buffer = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
   const pageCount = pdf.numPages;
+  if (pageCount > MAX_PDF_PAGES) {
+    throw new Error('too_many_pages');
+  }
 
   const pageLines: ParsedLine[][] = [];
   const fontSizes: number[] = [];
