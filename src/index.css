@@ -1,0 +1,229 @@
+@import "tailwindcss";
+
+:root {
+  --desk-bg: #ebe7dc;
+  --desk-dot: rgba(30, 36, 43, 0.11);
+  --surface: #f7f5f0;
+  --surface-raised: #ffffff;
+  --surface-muted: #e6e3da;
+  --ink-border: #1e242b;
+  --ink-text: #1b2026;
+  --ink-subtle: #5c636d;
+  --accent-gold: #ecd66d;
+  --accent-gold-strong: #dfc242;
+  --accent-forest: #245c43;
+  --accent-forest-hover: #1d4d37;
+  --accent-cobalt: #2347a8;
+  --accent-crimson: #942934;
+  --shadow-hard: 3px 3px 0px #1e242b;
+  --shadow-hard-sm: 2px 2px 0px #1e242b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  color: var(--ink-text);
+  background-color: var(--desk-bg);
+  background-image: radial-gradient(var(--desk-dot) 1.15px, transparent 1.15px);
+  background-size: 20px 20px;
+  -webkit-font-smoothing: antialiased;
+}
+
+[dir='rtl'] {
+  font-family: 'Playpen Sans Arabic', 'Inter', system-ui, sans-serif;
+}
+
+/* Neo-brutalist tactile stationery primitives */
+.studio-card {
+  background: var(--surface);
+  border: 2px solid var(--ink-border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-hard);
+}
+
+.studio-card-sm {
+  background: var(--surface-raised);
+  border: 2px solid var(--ink-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-hard-sm);
+}
+
+.studio-btn {
+  border: 2px solid var(--ink-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-hard-sm);
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.12s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.15s ease;
+  cursor: pointer;
+}
+
+.studio-btn:hover:not(:disabled) {
+  transform: translate(-1px, -1px);
+  box-shadow: 3px 3px 0px #1e242b;
+}
+
+.studio-btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0px #1e242b;
+}
+
+.studio-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Ruled Markdown Editor background */
+.ruled-editor {
+  background-color: #fbfaf6;
+  background-image:
+    linear-gradient(
+      to right,
+      transparent 40px,
+      rgba(196, 86, 86, 0.28) 40px,
+      rgba(196, 86, 86, 0.28) 41.5px,
+      transparent 41.5px
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 31px,
+      rgba(74, 99, 130, 0.14) 31px,
+      rgba(74, 99, 130, 0.14) 32px
+    );
+  background-position: 0 0, 0 12px;
+  line-height: 32px;
+}
+
+[dir='rtl'] .ruled-editor {
+  background-image:
+    linear-gradient(
+      to left,
+      transparent 40px,
+      rgba(196, 86, 86, 0.28) 40px,
+      rgba(196, 86, 86, 0.28) 41.5px,
+      transparent 41.5px
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 31px,
+      rgba(74, 99, 130, 0.14) 31px,
+      rgba(74, 99, 130, 0.14) 32px
+    );
+}
+
+/* Tactile Range Slider */
+input[type='range'].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink-border);
+  background: linear-gradient(
+    to right,
+    var(--accent-cobalt) 0%,
+    var(--accent-cobalt) var(--pct, 50%),
+    #f1efe8 var(--pct, 50%),
+    #f1efe8 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+[dir='rtl'] input[type='range'].studio-slider {
+  background: linear-gradient(
+    to left,
+    var(--accent-cobalt) 0%,
+    var(--accent-cobalt) var(--pct, 50%),
+    #f1efe8 var(--pct, 50%),
+    #f1efe8 100%
+  );
+}
+
+input[type='range'].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--accent-gold);
+  border: 2px solid var(--ink-border);
+  box-shadow: 1.5px 1.5px 0px #1e242b;
+  transition: transform 0.1s ease;
+}
+
+input[type='range'].studio-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+input[type='range'].studio-slider::-moz-range-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--accent-gold);
+  border: 2px solid var(--ink-border);
+  box-shadow: 1.5px 1.5px 0px #1e242b;
+}
+
+/* Thin crisp scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(30, 36, 43, 0.22);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(30, 36, 43, 0.38);
+}
+
+/* Subtle paper desk vignette for preview stage */
+.preview-stage {
+  background-color: #dfd9cc;
+  background-image:
+    radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.42), rgba(0, 0, 0, 0.04) 85%);
+}
+
+/* Smooth infinite marquee strip for Landing Page */
+@keyframes inkcraft-marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+.marquee-track {
+  display: flex;
+  width: max-content;
+  animation: inkcraft-marquee 26s linear infinite;
+}
+
+.marquee-track:hover {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}

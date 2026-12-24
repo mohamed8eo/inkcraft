@@ -1,0 +1,374 @@
+import React, { useRef, useState } from 'react';
+import {
+  Bold,
+  CheckSquare,
+  Code,
+  FileUp,
+  Heading2,
+  Highlighter,
+  Italic,
+  List,
+  ListOrdered,
+  Lock,
+  Minus,
+  Quote,
+  Redo2,
+  Scissors,
+  Sparkles,
+  Strikethrough,
+  Table,
+  Underline,
+  Undo2,
+} from 'lucide-react';
+import { t } from '../data/i18n';
+import { extractPdfToMarkdown, type PdfExtractResult } from '../engine/pdfImporter';
+import { countWordsAndChars } from '../engine/prng';
+import { useStudioStore } from '../store/useStudioStore';
+
+export const MarkdownEditor: React.FC = () => {
+  const uiLanguage = useStudioStore((s) => s.uiLanguage);
+  const active = useStudioStore((s) =>
+    s.manuscripts.find((m) => m.id === s.activeId) ?? s.manuscripts[0]
+  );
+  const updateActiveContent = useStudioStore((s) => s.updateActiveContent);
+  const undoContent = useStudioStore((s) => s.undoContent);
+  const redoContent = useStudioStore((s) => s.redoContent);
+  const canUndo = useStudioStore((s) => s.historyPast.length > 0);
+  const canRedo = useStudioStore((s) => s.historyFuture.length > 0);
+
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfResult, setPdfResult] = useState<PdfExtractResult | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  const { words, chars } = countWordsAndChars(active.content);
+
+  const wrapSelection = (before: string, after = '', placeholder = 'text') => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const val = active.content;
+    const selected = val.slice(start, end) || placeholder;
+    const next = val.slice(0, start) + before + selected + after + val.slice(end);
+    updateActiveContent(next);
+    window.requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + before.length, start + before.length + selected.length);
+    });
+  };
+
+  const insertBlock = (snippet: string) => {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const val = active.content;
+    const prefix = start > 0 && val[start - 1] !== '\n' ? '\n\n' : '';
+    const next = val.slice(0, start) + prefix + snippet + val.slice(el.selectionEnd);
+    updateActiveContent(next);
+    window.requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + prefix.length + snippet.length;
+      el.setSelectionRange(pos, pos);
+    });
+  };
+
+  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPdfError(null);
+    setPdfLoading(true);
+    try {
+      const result = await extractPdfToMarkdown(file);
+      setPdfResult(result);
+    } catch {
+      setPdfError(t(uiLanguage, 'pdfReadError'));
+    } finally {
+      setPdfLoading(false);
+    }
+  };
+
+  const applyPdf = (mode: 'replace' | 'append') => {
+    if (!pdfResult || !pdfResult.markdown) {
+      setPdfResult(null);
+      return;
+    }
+    if (mode === 'replace') {
+      updateActiveContent(pdfResult.markdown);
+    } else {
+      const sep = active.content.trim() ? '\n\n' : '';
+      updateActiveContent(active.content + sep + pdfResult.markdown);
+    }
+    setPdfResult(null);
+  };
+
+  const toolBtnClass =
+    'flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-[#1b2026] transition-colors hover:border-[#1e242b] hover:bg-[#ecd66d]/45 cursor-pointer';
+
+  return (
+    <section className="studio-card flex h-full min-h-[420px] flex-col overflow-hidden">
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center gap-1 border-b-2 border-[#1e242b] bg-[#f3f1ea] px-2.5 py-2">
+        <button
+          type="button"
+          onClick={() => wrapSelection('## ', '', t(uiLanguage, 'toolHeading'))}
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolHeading')}
+        >
+          <Heading2 className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => wrapSelection('**', '**', t(uiLanguage, 'toolBold'))}
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolBold')}
+        >
+          <Bold className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => wrapSelection('*', '*', t(uiLanguage, 'toolItalic'))}
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolItalic')}
+        >
+          <Italic className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => wrapSelection('<u>', '</u>', t(uiLanguage, 'toolUnderline'))}
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolUnderline')}
+        >
+          <Underline className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => wrapSelection('~~', '~~', t(uiLanguage, 'toolStrike'))}
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolStrike')}
+        >
+          <Strikethrough className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => wrapSelection('==', '==', t(uiLanguage, 'toolHighlight'))}
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolHighlight')}
+        >
+          <Highlighter className="h-4 w-4 text-[#9a7b00]" />
+        </button>
+
+        <span className="mx-1 h-5 w-px bg-[#1e242b]/20" />
+
+        <button
+          type="button"
+          onClick={() => insertBlock('- First item\n- Second item')}
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolBullet')}
+        >
+          <List className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => insertBlock('1. First step\n2. Second step')}
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolNumbered')}
+        >
+          <ListOrdered className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => insertBlock('- [x] Done task\n- [ ] Next task')}
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolChecklist')}
+        >
+          <CheckSquare className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => wrapSelection('> ', '', t(uiLanguage, 'toolQuote'))}
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolQuote')}
+        >
+          <Quote className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            insertBlock('| Column 1 | Column 2 |\n| --- | --- |\n| Value A | Value B |')
+          }
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolTable')}
+        >
+          <Table className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => insertBlock('```\ncode block\n```')}
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolCode')}
+        >
+          <Code className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => insertBlock('---')}
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolHr')}
+        >
+          <Minus className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => insertBlock('---page---')}
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolPageBreak')}
+        >
+          <Scissors className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const cleaned = active.content
+              .replace(/\r\n/g, '\n')
+              .replace(/\n{3,}/g, '\n\n')
+              .replace(/[ \t]+$/gm, '')
+              .trim();
+            updateActiveContent(cleaned);
+          }}
+          className={toolBtnClass}
+          title={t(uiLanguage, 'toolCleanLines')}
+        >
+          <Sparkles className="h-4 w-4" />
+        </button>
+
+        <span className="mx-1 h-5 w-px bg-[#1e242b]/20" />
+
+        <button
+          type="button"
+          disabled={!canUndo}
+          onClick={undoContent}
+          className={`${toolBtnClass} disabled:opacity-35`}
+          title={t(uiLanguage, 'toolUndo')}
+        >
+          <Undo2 className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          disabled={!canRedo}
+          onClick={redoContent}
+          className={`${toolBtnClass} disabled:opacity-35`}
+          title={t(uiLanguage, 'toolRedo')}
+        >
+          <Redo2 className="h-4 w-4" />
+        </button>
+
+        <div className="ms-auto flex items-center">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/pdf"
+            className="hidden"
+            onChange={handlePdfUpload}
+          />
+          <button
+            type="button"
+            disabled={pdfLoading}
+            onClick={() => fileInputRef.current?.click()}
+            className="studio-btn flex items-center gap-1.5 bg-[#ecd66d] px-2.5 py-1 text-xs font-bold text-[#1b2026]"
+          >
+            <FileUp className="h-3.5 w-3.5" />
+            <span>{pdfLoading ? t(uiLanguage, 'pdfReading') : t(uiLanguage, 'importPdf')}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Inline PDF extraction confirmation banner */}
+      {pdfError && (
+        <div className="border-b-2 border-[#1e242b] bg-[#fde8e8] px-3 py-2 text-xs font-medium text-[#8e222e] flex items-center justify-between gap-2">
+          <span>{pdfError}</span>
+          <button
+            type="button"
+            onClick={() => setPdfError(null)}
+            className="font-bold underline cursor-pointer"
+          >
+            {t(uiLanguage, 'close')}
+          </button>
+        </div>
+      )}
+
+      {pdfResult && (
+        <div className="border-b-2 border-[#1e242b] bg-[#fdf6d3] px-3 py-2.5 text-xs text-[#1b2026] space-y-2">
+          {pdfResult.isScannedLikely ? (
+            <div className="flex items-start justify-between gap-2">
+              <p className="font-medium leading-relaxed">{t(uiLanguage, 'pdfScannedWarning')}</p>
+              <button
+                type="button"
+                onClick={() => setPdfResult(null)}
+                className="font-bold underline shrink-0 cursor-pointer"
+              >
+                {t(uiLanguage, 'close')}
+              </button>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-bold">
+                {t(uiLanguage, 'pdfTitle')} ({pdfResult.pageCount}{' '}
+                {t(uiLanguage, pdfResult.pageCount === 1 ? 'pageLower' : 'pagesLower')})
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => applyPdf('replace')}
+                  className="studio-btn bg-[#245c43] px-2.5 py-1 text-[11px] font-bold text-white"
+                >
+                  {t(uiLanguage, 'pdfReplace')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyPdf('append')}
+                  className="studio-btn bg-white px-2.5 py-1 text-[11px] font-bold text-[#1b2026]"
+                >
+                  {t(uiLanguage, 'pdfAppend')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPdfResult(null)}
+                  className="px-2 py-1 text-[11px] font-semibold text-[#5c636d] hover:underline cursor-pointer"
+                >
+                  {t(uiLanguage, 'close')}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Ruled Markdown Textarea */}
+      <textarea
+        ref={textareaRef}
+        value={active.content}
+        onChange={(e) => updateActiveContent(e.target.value)}
+        dir="auto"
+        spellCheck={false}
+        placeholder={t(uiLanguage, 'editorPlaceholder')}
+        className="ruled-editor flex-1 w-full resize-none border-0 bg-transparent ps-12 pe-4 py-3 text-[14.5px] font-medium text-[#1b2026] placeholder:text-[#5c636d]/60 outline-none font-mono"
+      />
+
+      {/* Footer status bar */}
+      <div className="flex items-center justify-between border-t-2 border-[#1e242b] bg-[#f3f1ea] px-3 py-1.5 text-[11px] font-medium text-[#5c636d]">
+        <span>
+          {words.toLocaleString()} {t(uiLanguage, 'words')} · {chars.toLocaleString()}{' '}
+          {t(uiLanguage, 'chars')}
+        </span>
+        <span className="flex items-center gap-1 text-[#245c43]">
+          <Lock className="h-3 w-3" />
+          <span className="hidden sm:inline">{t(uiLanguage, 'privacyNote')}</span>
+        </span>
+      </div>
+    </section>
+  );
+};
