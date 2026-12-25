@@ -16,6 +16,48 @@ export type MockupKind = 'spiral-desk' | 'sewn-notebook' | 'green-school' | 'war
 export type InspectorTab = 'handwriting' | 'size' | 'paper' | 'realism' | 'margins';
 export type MobileTab = 'write' | 'preview' | 'style' | 'export';
 
+export type ArabicHandStyle = 'ruqaa' | 'naskh' | 'casual' | 'nastaliq' | 'display';
+
+export interface GlyphEntry {
+  /** Clean monochrome alpha-mask PNG data URL (black ink on transparent background) */
+  dataUrl: string;
+  /** Advance width relative to em fontSize (e.g. 0.55) */
+  advanceRatio: number;
+  /** Drawn height relative to em fontSize (e.g. 0.72) */
+  heightRatio: number;
+  /** Distance from top of glyph image down to baseline as fraction of image height (e.g. 0.85) */
+  baselineRatio: number;
+  /** Optional user vertical nudge in em units (-0.3..0.3) */
+  baselineNudge?: number;
+}
+
+export interface GlyphSet {
+  /** Map from single character (e.g. 'a', 'A', '5', '.') to 1 or more captured variants */
+  glyphs: Record<string, GlyphEntry[]>;
+  /** Built-in face family to fall back to for missing/blank glyphs */
+  fallbackFamily?: string;
+}
+
+export interface CustomMockup {
+  id: string;
+  name: string;
+  createdAt: number;
+  /** Right page image (used as primary when only 1 photo is provided) */
+  rightPhotoDataUrl: string;
+  /** Optional left page image for a Facing-Page Pair */
+  leftPhotoDataUrl?: string;
+  /** When false, treats the paper as unlined blank */
+  isLined: boolean;
+  /** Pre-detected ruled line grid for right page */
+  rightLineGrid?: PaperLineGrid | null;
+  /** Pre-detected ruled line grid for left page */
+  leftLineGrid?: PaperLineGrid | null;
+  /** Suggested margins (mm) tuned by the user during preview */
+  margins?: Partial<MarginBox>;
+  /** Optional swap for single/paired display */
+  swapSides?: boolean;
+}
+
 export interface HandwritingFace {
   id: string;
   name: string;
@@ -25,8 +67,15 @@ export interface HandwritingFace {
   realism: 1 | 2 | 3 | 4 | 5;
   defaultSize: number;
   lineHeightFactor: number;
+  /** Optional Arabic script tuning for realistic RTL baseline & pen flow */
+  arabicStyle?: ArabicHandStyle;
+  /** Extra vertical baseline offset in canonical px (negative lifts above rule to clear descenders) */
+  arabicBaselineOffsetPx?: number;
+  /** Optional visual size multiplier when auto-fitting Arabic faces to ruled lines */
+  arabicSizeScale?: number;
   isCustom?: boolean;
   dataUrl?: string;
+  glyphSet?: GlyphSet;
 }
 
 export interface InkColor {
@@ -98,6 +147,7 @@ export interface PaperConfig {
   flatKind: FlatPaperKind;
   mockupKind: MockupKind;
   customPhotoDataUrl?: string;
+  customMockupId?: string;
   paperTint: string;
   lineColor: string;
   marginLineColor: string;
@@ -145,6 +195,7 @@ export interface StudioState {
   activeId: string;
   favoriteFaceIds: string[];
   customFaces: HandwritingFace[];
+  customMockups: CustomMockup[];
   customLooks: LookPreset[];
   activeInspectorTab: InspectorTab;
   activeMobileTab: MobileTab;
@@ -153,6 +204,8 @@ export interface StudioState {
   isFullscreenPreview: boolean;
   isDocumentsOpen: boolean;
   isExportOpen: boolean;
+  isCustomOpen: boolean;
+  customModalTab: 'page' | 'font';
   isSaved: boolean;
   activeLookId: string | null;
   // Undo / Redo for active editor content

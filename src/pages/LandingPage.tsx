@@ -16,6 +16,7 @@ import {
 import { AdSlot } from '../components/AdSlot';
 import { BrandMark } from '../components/BrandMark';
 import { CursorDeskGlow, InteractiveCard, RevealOnScroll } from '../components/MotionPrimitives';
+import { StudioDemoSection } from '../components/StudioDemoSection';
 import { UserAvatar } from '../components/UserAvatar';
 import { HANDWRITING_FACES, INK_COLORS } from '../data/catalog';
 import { LANDING_LISTS, t } from '../data/i18n';
@@ -450,6 +451,9 @@ export const LandingPage: React.FC = () => {
         </div>
         </RevealOnScroll>
       </section>
+
+      {/* Studio Demo Video */}
+      <StudioDemoSection />
 
       {/* Respectful Landing Ad Slot */}
       <RevealOnScroll className="mx-auto w-full max-w-4xl px-4 sm:px-6 pb-8">

@@ -1,5 +1,11 @@
 import { CANONICAL_PAGE_HEIGHT, CANONICAL_PAGE_WIDTH, MM_TO_PX, MOCKUP_PAPER_OPTIONS } from '../data/catalog';
+import { useStudioStore } from '../store/useStudioStore';
 import type { HandwritingFace, Manuscript, PaperLineGrid, RuledLineGuide } from '../types/studio';
+import {
+  drawGlyphWord,
+  measureGlyphWord,
+  preloadGlyphSetImages,
+} from './glyphEngine';
 import {
   evalRuledLineSlope,
   evalRuledLineY,
@@ -117,7 +123,12 @@ function tokenizeSpans(
         continue;
       }
       ctx.font = getFontString(face, span.code ? fontSize * 0.78 : fontSize, span.bold, span.italic, span.code);
-      const measured = ctx.measureText(seg).width + Math.max(0, seg.length - 1) * letterSpacing;
+      // Do not inflate connected Arabic cursive words with Latin letterSpacing
+      const isArabicTok = containsArabic(seg);
+      const useGlyphSet = !span.code && !isArabicTok && Boolean(face.glyphSet);
+      const measured = useGlyphSet
+        ? measureGlyphWord(seg, ctx, span.code ? fontSize * 0.78 : fontSize, letterSpacing, face.glyphSet!)
+        : ctx.measureText(seg).width + (isArabicTok ? 0 : Math.max(0, seg.length - 1) * letterSpacing);
       tokens.push({
         text: seg,
         spaceAfter: false,
@@ -180,7 +191,8 @@ function resolveEffectiveFontSize(
   }
   // Ratio of face's default visual height to its natural line spacing
   const defaultBodyRatio = Math.min(1.08, Math.max(0.72, 1 / face.lineHeightFactor + 0.16));
-  const fitted = Math.round(lineGrid.avgSpacing * defaultBodyRatio);
+  const scriptScale = face.script !== 'latin' ? face.arabicSizeScale ?? 1 : 1;
+  const fitted = Math.round(lineGrid.avgSpacing * defaultBodyRatio * scriptScale);
   // Keep readable floor/ceiling on canonical 840x1188 page
   return Math.max(18, Math.min(38, fitted));
 }
@@ -513,12 +525,14 @@ export async function renderPageToCanvas(
   const rawBaseLineH = Math.max(24, manuscript.typography.fontSize * manuscript.typography.lineHeight);
   const lineGrid = page.lineGrid;
   const baseLineH = lineGrid ? lineGrid.avgSpacing : rawBaseLineH;
-  const mockupUrl = getMockupImageUrl(manuscript.paper);
+  const customMockups = useStudioStore.getState().customMockups;
+  const mockupUrl = getMockupImageUrl(manuscript.paper, customMockups, page.pageIndex, page.direction);
   const handOverlayUrl = getMockupHandOverlayUrl(manuscript.paper);
-  const flipX = shouldFlipMockupHorizontally(manuscript.paper, page.pageIndex);
+  const flipX = shouldFlipMockupHorizontally(manuscript.paper, page.pageIndex, customMockups);
   const [mockupImg, handOverlayImg] = await Promise.all([
     mockupUrl ? loadImageCached(mockupUrl) : Promise.resolve(null),
     handOverlayUrl ? loadImageCached(handOverlayUrl) : Promise.resolve(null),
+    face.glyphSet ? preloadGlyphSetImages(face.glyphSet) : Promise.resolve(),
   ]);
 
   // 1. Paper background (alternates Right → Left → Right → Left like a real open notebook!)
@@ -552,10 +566,12 @@ export async function renderPageToCanvas(
   const getPointOnLine = (
     ruledLine: RuledLineGuide | undefined,
     fallbackY: number,
-    x: number
+    x: number,
+    isArabicLine = false
   ): { y: number; angle: number } => {
-    if (!lineGrid || !ruledLine) return { y: fallbackY, angle: 0 };
-    const ly = evalRuledLineY(lineGrid, ruledLine, x, flipX) + lineGrid.baselineOffsetPx;
+    const extraOffset = isArabicLine ? face.arabicBaselineOffsetPx ?? -3 : 0;
+    if (!lineGrid || !ruledLine) return { y: fallbackY + extraOffset, angle: 0 };
+    const ly = evalRuledLineY(lineGrid, ruledLine, x, flipX) + lineGrid.baselineOffsetPx + extraOffset;
     const slope = evalRuledLineSlope(lineGrid, ruledLine, x, flipX);
     return { y: ly, angle: Math.atan(slope) };
   };
@@ -672,7 +688,7 @@ export async function renderPageToCanvas(
       ctx.strokeStyle = hexToRgba(ink, 0.55);
       ctx.lineWidth = 3;
       const bx = isRtl ? CANONICAL_PAGE_WIDTH - box.right - 8 : box.left + 8;
-      const bPt = getPointOnLine(item.ruledLine, item.y, bx);
+      const bPt = getPointOnLine(item.ruledLine, item.y, bx, isRtl);
       ctx.beginPath();
       ctx.moveTo(bx + (rng() - 0.5) * 1.2, bPt.y - fontSize * 0.85);
       ctx.lineTo(bx + (rng() - 0.5) * 1.2, bPt.y + fontSize * 0.25);
@@ -684,7 +700,7 @@ export async function renderPageToCanvas(
     if (line.kind === 'list-item' && line.isFirstLineOfBlock) {
       ctx.save();
       const bx = isRtl ? CANONICAL_PAGE_WIDTH - box.right - 16 : box.left + 6;
-      const bPt = getPointOnLine(item.ruledLine, item.y, bx);
+      const bPt = getPointOnLine(item.ruledLine, item.y, bx, isRtl);
       if (line.checked !== undefined) {
         // Hand-drawn checkbox
         const sz = Math.min(18, fontSize * 0.56);
@@ -730,10 +746,24 @@ export async function renderPageToCanvas(
 
     for (let wi = 0; wi < line.words.length; wi++) {
       const w = line.words[wi];
-      const wSize = (w.code ? fontSize * 0.78 : fontSize) * (1 + (rng() - 0.5) * r.scaleJitter * 0.09);
-      const yJitter = lineDrift + (rng() - 0.5) * r.baselineJitter * (lineGrid ? 2.0 : 4.4);
-      const angle = (rng() - 0.5) * r.slantJitter * (lineGrid ? 0.024 : 0.036);
-      const gapJitter = (rng() - 0.5) * r.spacingJitter * 5.2;
+      const isArabicWord = containsArabic(w.text) || (isRtl && !w.code);
+      const arabicStyle = isArabicWord ? face.arabicStyle ?? 'naskh' : undefined;
+      const wSize = (w.code ? fontSize * 0.78 : fontSize) * (1 + (rng() - 0.5) * r.scaleJitter * (isArabicWord ? 0.055 : 0.09));
+
+      // Dedicated Arabic pen-flow physics:
+      // - Softer vertical bounce and slant so cursive script stays cohesive
+      // - Subtle right-to-left cascading step for Ruqaa handwriting
+      const ruqaaCascade = arabicStyle === 'ruqaa' ? (wi % 3 === 1 ? 0.65 : wi % 3 === 2 ? -0.35 : 0) : 0;
+      const yJitter =
+        (isArabicWord ? lineDrift * 0.6 : lineDrift) +
+        ruqaaCascade +
+        (rng() - 0.5) * r.baselineJitter * (lineGrid ? (isArabicWord ? 1.2 : 2.0) : isArabicWord ? 2.6 : 4.4);
+      const angle =
+        (rng() - 0.5) *
+          r.slantJitter *
+          (lineGrid ? (isArabicWord ? 0.011 : 0.024) : isArabicWord ? 0.016 : 0.036) +
+        (arabicStyle === 'ruqaa' ? 0.012 : 0);
+      const gapJitter = (rng() - 0.5) * r.spacingJitter * (isArabicWord ? 3.2 : 5.2);
       const alpha = Math.max(
         0.58,
         Math.min(useMultiplyInk ? 0.88 : 1, (useMultiplyInk ? 0.82 : 0.92) - rng() * r.opacityJitter * 0.22)
@@ -754,7 +784,7 @@ export async function renderPageToCanvas(
         ctx.font = getFontString(face, wSize, w.bold, w.italic);
         const tw = ctx.measureText(typo).width;
         const tx = isRtl ? cursorX - tw / 2 : cursorX + tw / 2;
-        const tPt = getPointOnLine(item.ruledLine, item.y, tx);
+        const tPt = getPointOnLine(item.ruledLine, item.y, tx, isArabicWord);
         ctx.translate(tx, tPt.y + yJitter);
         ctx.rotate(tPt.angle + angle);
         ctx.fillStyle = hexToRgba(ink, alpha * 0.75);
@@ -778,13 +808,13 @@ export async function renderPageToCanvas(
       ctx.font = getFontString(face, wSize, isHeading || w.bold, w.italic, w.code);
       const drawW = w.width;
       const centerX = isRtl ? cursorX - drawW / 2 : cursorX + drawW / 2;
-      const wPt = getPointOnLine(item.ruledLine, item.y, centerX);
+      const wPt = getPointOnLine(item.ruledLine, item.y, centerX, isArabicWord);
 
       // Marker highlight (==text==)
       if (w.highlight) {
         ctx.fillStyle = 'rgba(236, 214, 109, 0.52)';
         const hx = isRtl ? cursorX - drawW - 3 : cursorX - 3;
-        ctx.fillRect(hx, wPt.y - wSize * 0.78 + yJitter, drawW + 6, wSize * 0.98);
+        ctx.fillRect(hx, wPt.y - wSize * (isArabicWord ? 0.88 : 0.78) + yJitter, drawW + 6, wSize * (isArabicWord ? 1.16 : 0.98));
       }
 
       // Inline code pill
@@ -806,9 +836,25 @@ export async function renderPageToCanvas(
         ctx.shadowBlur = useMultiplyInk ? 0.85 : 0.55;
       }
 
-      // Per-character baseline micro-jitter for Latin words (keeps Arabic HarfBuzz cursive joining 100% intact!)
+      // Custom Glyph Set (user's own handwriting alpha masks) for Latin non-code words
+      const useGlyphSet = Boolean(face.glyphSet) && !containsArabic(w.text) && !w.code;
       const isLatinWord = !containsArabic(w.text) && !w.code && w.text.length >= 2 && r.baselineJitter > 0.12;
-      if (isLatinWord) {
+      if (useGlyphSet) {
+        drawGlyphWord(
+          ctx,
+          w.text,
+          -drawW / 2,
+          0,
+          wSize,
+          manuscript.typography.letterSpacing,
+          ink,
+          w.bold || isHeading ? Math.min(useMultiplyInk ? 0.93 : 1, alpha + 0.06) : alpha,
+          Boolean(w.bold || isHeading),
+          face.glyphSet!,
+          rng,
+          r.baselineJitter * (lineGrid ? 1.2 : 2.1)
+        );
+      } else if (isLatinWord) {
         ctx.textAlign = 'left';
         let charX = -drawW / 2;
         for (let ci = 0; ci < w.text.length; ci++) {
@@ -823,20 +869,21 @@ export async function renderPageToCanvas(
         }
       } else {
         ctx.fillText(w.text, 0, 0);
-        // Subtle double-stroke for bold ink pressure
+        // Subtle double-stroke for bold ink pressure (tighter offset for Arabic keeps dots/nuqat crisp)
         if (w.bold || isHeading) {
-          ctx.fillText(w.text, 0.45, 0.15);
+          ctx.fillText(w.text, isArabicWord ? 0.28 : 0.45, isArabicWord ? 0.1 : 0.15);
         }
       }
       ctx.shadowBlur = 0;
 
-      // Underline / strikethrough
+      // Underline / strikethrough (descender-safe vertical offset for Arabic words)
       if (w.underline) {
+        const uY = isArabicWord ? Math.max(6, wSize * 0.26) : 4;
         ctx.strokeStyle = hexToRgba(ink, 0.8);
         ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.moveTo(-drawW / 2, 4);
-        ctx.lineTo(drawW / 2, 4 + (rng() - 0.5) * 1.4);
+        ctx.moveTo(-drawW / 2, uY);
+        ctx.lineTo(drawW / 2, uY + (rng() - 0.5) * 1.4);
         ctx.stroke();
       }
       if (w.strike) {
@@ -856,15 +903,17 @@ export async function renderPageToCanvas(
     }
 
     // Hand-drawn heading squiggle underline following the page line's tilt/curve
+    // Lower offset for RTL/Arabic so the underline clears descending letters (ي و ر ن ج م)
     if (isHeading && line.isLastLineOfBlock) {
       ctx.save();
       ctx.strokeStyle = hexToRgba(ink, 0.62);
       ctx.lineWidth = line.headingLevel === 1 ? 2.2 : 1.5;
       const sx = Math.min(lineStartX, lineEndX);
       const ex = Math.max(lineStartX, lineEndX);
-      const sPt = getPointOnLine(item.ruledLine, item.y, sx);
-      const ePt = getPointOnLine(item.ruledLine, item.y, ex);
-      drawWobblyLine(ctx, sx, sPt.y + 5, ex, ePt.y + 5, rng, 1.8);
+      const sPt = getPointOnLine(item.ruledLine, item.y, sx, isRtl);
+      const ePt = getPointOnLine(item.ruledLine, item.y, ex, isRtl);
+      const uOff = isRtl ? Math.max(7, fontSize * 0.34) : 5;
+      drawWobblyLine(ctx, sx, sPt.y + uOff, ex, ePt.y + uOff, rng, 1.8);
       ctx.restore();
     }
   }

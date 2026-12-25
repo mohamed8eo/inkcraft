@@ -1,5 +1,5 @@
 import { CANONICAL_PAGE_HEIGHT, CANONICAL_PAGE_WIDTH, MM_TO_PX, MOCKUP_PAPER_OPTIONS } from '../data/catalog';
-import type { PaperConfig, RealismProfile } from '../types/studio';
+import type { CustomMockup, PaperConfig, RealismProfile } from '../types/studio';
 import { getFlatPaperLineGrid } from './lineDetector';
 import { createSeededRng } from './prng';
 
@@ -41,10 +41,32 @@ function getGrainPatternCanvas(): HTMLCanvasElement {
   return c;
 }
 
-export function getMockupImageUrl(paper: PaperConfig): string | null {
+export function getMockupImageUrl(
+  paper: PaperConfig,
+  customMockups?: CustomMockup[],
+  pageIndex = 0,
+  direction: 'ltr' | 'rtl' = 'ltr'
+): string | null {
   if (paper.category !== 'mockup') return null;
-  if (paper.mockupKind === 'custom' && paper.customPhotoDataUrl) {
-    return paper.customPhotoDataUrl;
+  if (paper.mockupKind === 'custom') {
+    const saved = paper.customMockupId
+      ? customMockups?.find((m) => m.id === paper.customMockupId)
+      : undefined;
+    if (saved) {
+      if (saved.leftPhotoDataUrl) {
+        // Real Facing-Page Pair:
+        // LTR: Page 1 (idx 0) = Right, Page 2 (idx 1) = Left
+        // RTL: Page 1 (idx 0) = Left,  Page 2 (idx 1) = Right
+        const useRight =
+          direction === 'ltr' ? pageIndex % 2 === 0 : pageIndex % 2 === 1;
+        const pickRight = saved.swapSides ? !useRight : useRight;
+        return pickRight ? saved.rightPhotoDataUrl : saved.leftPhotoDataUrl;
+      }
+      return saved.rightPhotoDataUrl;
+    }
+    if (paper.customPhotoDataUrl) {
+      return paper.customPhotoDataUrl;
+    }
   }
   const opt = MOCKUP_PAPER_OPTIONS.find((m) => m.id === paper.mockupKind);
   return opt?.imageUrl ?? null;
@@ -60,9 +82,21 @@ export function getMockupHandOverlayUrl(paper: PaperConfig): string | null {
  * Mirror notebook mockup horizontally on even pages (Page 2, 4, 6...) so pages
  * alternate naturally like a real open notebook: Right → Left → Right → Left,
  * keeping the hand naturally coming from the bottom edge.
+ * For custom mockups with a distinct Left photo, we don't mirror horizontally.
  */
-export function shouldFlipMockupHorizontally(paper: PaperConfig, pageIndex: number): boolean {
+export function shouldFlipMockupHorizontally(
+  paper: PaperConfig,
+  pageIndex: number,
+  customMockups?: CustomMockup[]
+): boolean {
   if (paper.category !== 'mockup') return false;
+  if (paper.mockupKind === 'custom') {
+    const saved = paper.customMockupId
+      ? customMockups?.find((m) => m.id === paper.customMockupId)
+      : undefined;
+    if (saved?.leftPhotoDataUrl) return false;
+    return pageIndex % 2 === 1;
+  }
   const opt = MOCKUP_PAPER_OPTIONS.find((m) => m.id === paper.mockupKind);
   return Boolean(opt?.alternateHandByPage && pageIndex % 2 === 1);
 }

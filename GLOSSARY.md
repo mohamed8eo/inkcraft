@@ -21,12 +21,24 @@ A clean, procedurally drawn **Paper** style (blank, ruled, grid, dotted, exam sh
 _Avoid_: Plain page, printable background
 
 **Notebook Mockup**:
-A photographed **Paper** surface (built-in or user-uploaded) where handwriting is aligned inside user-adjusted margins or perspective corners.
+A photographed **Paper** surface (built-in or user-uploaded) where handwriting is aligned inside user-adjusted margins or perspective corners. User-created mockups may be named, saved privately on the device, and composed of either a single photo or a **Facing-Page Pair**.
 _Avoid_: Real photo, scan, camera page
 
+**Facing-Page Pair**:
+A pair of photographed **Paper** surfaces—a Left **Page** and a Right **Page**—used together on alternating even/odd facing pages of a **Manuscript** (when only one photo is uploaded, it is reused and optionally mirrored horizontally).
+_Avoid_: Double page, spread image
+
 **Handwriting Face**:
-A curated, authentic handwriting typeface tagged with its supported script (`Latin`, `Arabic`, or both) and realism rating.
+A curated, authentic handwriting typeface tagged with its supported script (`Latin`, `Arabic`, or both) and realism rating, or a user's private **Glyph Set** captured from their own handwriting.
 _Avoid_: Font (in user-facing domain language)
+
+**Guided Template Sheet**:
+A structured printable or on-screen sheet of labeled character boxes (core alphabet/digits/punctuation, plus an optional variation sheet) with corner alignment markers used to capture a user's handwriting.
+_Avoid_: Font sheet, sample form, scan template
+
+**Glyph Set**:
+The private, device-local collection of extracted character shapes—including optional alternate letter variants cycled by the **Rewrite Seed**—that renders text in a user's own handwriting.
+_Avoid_: Bitmap pack, font file, OCR cache
 
 **Ink**:
 The color, opacity, and subtle pressure variation applied to strokes rendered on a **Page**.

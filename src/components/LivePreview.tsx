@@ -57,6 +57,8 @@ export const LivePreview: React.FC = () => {
     return all.find((f) => f.id === active.typography.faceId) ?? all[0];
   }, [active.typography.faceId, getAllFaces]);
 
+  const customMockups = useStudioStore((s) => s.customMockups);
+
   // Trigger re-layout once custom/Google fonts finish loading
   useEffect(() => {
     let mounted = true;
@@ -66,28 +68,48 @@ export const LivePreview: React.FC = () => {
     return () => {
       mounted = false;
     };
-  }, [face.family]);
+  }, [face.family, face.glyphSet]);
 
   // Auto-detect ruled lines once when a user uploads a custom notebook photo
   useEffect(() => {
     let activeEffect = true;
-    if (
-      active.paper.category === 'mockup' &&
-      active.paper.mockupKind === 'custom' &&
-      active.paper.customPhotoDataUrl
-    ) {
-      const url = active.paper.customPhotoDataUrl;
-      loadImageCached(url).then((img) => {
-        if (!activeEffect) return;
-        setCustomLineGrid(img ? detectRuledLinesFromImage(img, url) : null);
-      });
+    if (active.paper.category === 'mockup' && active.paper.mockupKind === 'custom') {
+      const saved = active.paper.customMockupId
+        ? customMockups.find((m) => m.id === active.paper.customMockupId)
+        : undefined;
+      if (saved) {
+        if (!saved.isLined) {
+          setCustomLineGrid(null);
+        } else if (saved.rightLineGrid) {
+          setCustomLineGrid(saved.rightLineGrid);
+        } else {
+          loadImageCached(saved.rightPhotoDataUrl).then((img) => {
+            if (!activeEffect) return;
+            setCustomLineGrid(img ? detectRuledLinesFromImage(img, saved.rightPhotoDataUrl) : null);
+          });
+        }
+      } else if (active.paper.customPhotoDataUrl) {
+        const url = active.paper.customPhotoDataUrl;
+        loadImageCached(url).then((img) => {
+          if (!activeEffect) return;
+          setCustomLineGrid(img ? detectRuledLinesFromImage(img, url) : null);
+        });
+      } else {
+        setCustomLineGrid(null);
+      }
     } else {
       setCustomLineGrid(null);
     }
     return () => {
       activeEffect = false;
     };
-  }, [active.paper.category, active.paper.mockupKind, active.paper.customPhotoDataUrl]);
+  }, [
+    active.paper.category,
+    active.paper.mockupKind,
+    active.paper.customMockupId,
+    active.paper.customPhotoDataUrl,
+    customMockups,
+  ]);
 
   // Compute pagination synchronously on debounced state
   const pages: PaginatedPage[] = useMemo(() => {

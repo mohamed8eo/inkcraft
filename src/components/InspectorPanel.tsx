@@ -600,7 +600,7 @@ export const InspectorPanel: React.FC = () => {
                         <div
                           className="my-1.5 px-1 truncate text-[16px] leading-snug text-[#1b2026]"
                           style={{ fontFamily: f.family }}
-                          dir={f.script === 'arabic' ? 'rtl' : 'ltr'}
+                          dir={f.script !== 'latin' ? 'rtl' : 'ltr'}
                           title={f.sampleText}
                         >
                           {f.sampleText}

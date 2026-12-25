@@ -1,18 +1,27 @@
 import JSZip from 'jszip';
 import { PDFDocument } from 'pdf-lib';
+import { useStudioStore } from '../store/useStudioStore';
 import type { HandwritingFace, Manuscript, PaperLineGrid } from '../types/studio';
 import { paginateManuscript, renderPageToCanvas } from './handwritingEngine';
 import { detectRuledLinesFromImage } from './lineDetector';
 import { loadImageCached } from './paperRenderer';
 
 async function resolveCustomLineGrid(manuscript: Manuscript): Promise<PaperLineGrid | null | undefined> {
-  if (
-    manuscript.paper.category === 'mockup' &&
-    manuscript.paper.mockupKind === 'custom' &&
-    manuscript.paper.customPhotoDataUrl
-  ) {
-    const img = await loadImageCached(manuscript.paper.customPhotoDataUrl);
-    return img ? detectRuledLinesFromImage(img, manuscript.paper.customPhotoDataUrl) : null;
+  if (manuscript.paper.category === 'mockup' && manuscript.paper.mockupKind === 'custom') {
+    const customMockups = useStudioStore.getState().customMockups;
+    const saved = manuscript.paper.customMockupId
+      ? customMockups.find((m) => m.id === manuscript.paper.customMockupId)
+      : undefined;
+    if (saved) {
+      if (!saved.isLined) return null;
+      if (saved.rightLineGrid) return saved.rightLineGrid;
+      const img = await loadImageCached(saved.rightPhotoDataUrl);
+      return img ? detectRuledLinesFromImage(img, saved.rightPhotoDataUrl) : null;
+    }
+    if (manuscript.paper.customPhotoDataUrl) {
+      const img = await loadImageCached(manuscript.paper.customPhotoDataUrl);
+      return img ? detectRuledLinesFromImage(img, manuscript.paper.customPhotoDataUrl) : null;
+    }
   }
   return undefined;
 }

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { BookOpen, Check, Download, Globe, Loader2 } from 'lucide-react';
+import { BookOpen, Check, Download, Globe, Loader2, Sparkles } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import { UserAvatar } from './UserAvatar';
 import { t } from '../data/i18n';
@@ -11,6 +11,7 @@ export const StudioHeader: React.FC = () => {
   const setUiLanguage = useStudioStore((s) => s.setUiLanguage);
   const isSaved = useStudioStore((s) => s.isSaved);
   const setDocumentsOpen = useStudioStore((s) => s.setDocumentsOpen);
+  const setCustomOpen = useStudioStore((s) => s.setCustomOpen);
   const setExportOpen = useStudioStore((s) => s.setExportOpen);
   const user = useStudioStore((s) => s.user);
   const openAuthPrompt = useStudioStore((s) => s.openAuthPrompt);
@@ -47,6 +48,22 @@ export const StudioHeader: React.FC = () => {
           >
             <BookOpen className="h-4 w-4" />
             <span className="hidden md:inline">{t(uiLanguage, 'myManuscripts')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (!user) {
+                openAuthPrompt(t(uiLanguage, 'authPromptCustom'));
+              } else {
+                setCustomOpen(true);
+              }
+            }}
+            className="studio-btn flex items-center gap-1.5 bg-[#ecd66d] px-2.5 py-1.5 text-xs sm:text-sm font-bold text-[#1b2026] hover:bg-[#e5cb55] shrink-0"
+            title={t(uiLanguage, 'customStudioSubtitle')}
+          >
+            <Sparkles className="h-4 w-4" />
+            <span className="hidden sm:inline">{t(uiLanguage, 'customStudioBtn')}</span>
           </button>
         </div>
 

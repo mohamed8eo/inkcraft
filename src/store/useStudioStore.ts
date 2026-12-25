@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { get, set } from 'idb-keyval';
 import {
+  ARABIC_DEFAULT_REALISM,
   DEFAULT_MARGINS,
   DEFAULT_PAPER,
   DEFAULT_REALISM,
@@ -14,6 +15,7 @@ import {
 } from '../data/catalog';
 import type {
   AuthUser,
+  CustomMockup,
   HandwritingFace,
   InspectorTab,
   LookPreset,
@@ -35,6 +37,7 @@ interface PersistedPayload {
   activeId: string;
   favoriteFaceIds: string[];
   customFaces: HandwritingFace[];
+  customMockups?: CustomMockup[];
   customLooks?: LookPreset[];
   demoUser?: AuthUser | null;
 }
@@ -74,8 +77,8 @@ function createArabicSampleManuscript(): Manuscript {
       inkColor: '#193b8f',
     },
     paper: { ...DEFAULT_PAPER, flatKind: 'ruled' },
-    realism: { ...DEFAULT_REALISM },
-    margins: { ...DEFAULT_MARGINS, right: 24, left: 16 },
+    realism: { ...ARABIC_DEFAULT_REALISM },
+    margins: { ...DEFAULT_MARGINS, right: 34, left: 26 },
   };
 }
 
@@ -89,6 +92,7 @@ export interface StudioActions {
   setFullscreenPreview: (open: boolean) => void;
   setDocumentsOpen: (open: boolean) => void;
   setExportOpen: (open: boolean) => void;
+  setCustomOpen: (open: boolean, tab?: 'page' | 'font') => void;
 
   // Manuscript CRUD
   selectManuscript: (id: string) => void;
@@ -131,6 +135,14 @@ export interface StudioActions {
   // Faces & favorites
   toggleFavoriteFace: (faceId: string) => void;
   addCustomFace: (face: HandwritingFace) => void;
+  updateCustomFace: (face: HandwritingFace) => void;
+  deleteCustomFace: (faceId: string) => void;
+
+  // Custom Notebook Mockups
+  addCustomMockup: (mockup: CustomMockup) => void;
+  updateCustomMockup: (mockup: CustomMockup) => void;
+  deleteCustomMockup: (mockupId: string) => void;
+  selectCustomMockup: (mockupId: string) => void;
 
   // Helper getters
   getActiveManuscript: () => Manuscript;
@@ -149,6 +161,7 @@ function schedulePersist(getState: () => StudioState & StudioActions) {
       activeId: s.activeId,
       favoriteFaceIds: s.favoriteFaceIds,
       customFaces: s.customFaces,
+      customMockups: s.customMockups,
       customLooks: s.customLooks,
       demoUser: s.user?.provider === 'demo' ? s.user : null,
     };
@@ -182,6 +195,7 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
     activeId: initialEn.id,
     favoriteFaceIds: ['caveat', 'kalam', 'reenie-beanie', 'aref-ruqaa', 'playpen-sans-arabic', 'gulzar'],
     customFaces: [],
+    customMockups: [],
     customLooks: [],
     activeInspectorTab: 'handwriting',
     activeMobileTab: 'write',
@@ -190,6 +204,8 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
     isFullscreenPreview: false,
     isDocumentsOpen: false,
     isExportOpen: false,
+    isCustomOpen: false,
+    customModalTab: 'page',
     isSaved: true,
     activeLookId: null,
     historyPast: [],
@@ -221,6 +237,7 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
               : saved.manuscripts[0].id,
             favoriteFaceIds: saved.favoriteFaceIds ?? [],
             customFaces: saved.customFaces ?? [],
+            customMockups: saved.customMockups ?? [],
             customLooks: saved.customLooks ?? [],
             user: getState().user ?? saved.demoUser ?? null,
             isSaved: true,
@@ -252,6 +269,11 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
     setFullscreenPreview: (open) => setState({ isFullscreenPreview: open }),
     setDocumentsOpen: (open) => setState({ isDocumentsOpen: open }),
     setExportOpen: (open) => setState({ isExportOpen: open }),
+    setCustomOpen: (open, tab) =>
+      setState((s) => ({
+        isCustomOpen: open,
+        customModalTab: tab ?? s.customModalTab,
+      })),
 
     selectManuscript: (id) => {
       setState({ activeId: id, currentPage: 1, isDocumentsOpen: false });
@@ -553,10 +575,96 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
     addCustomFace: (face) => {
       setState((s) => ({
         customFaces: [face, ...s.customFaces],
-        favoriteFaceIds: [face.id, ...s.favoriteFaceIds],
+        favoriteFaceIds: s.favoriteFaceIds.includes(face.id)
+          ? s.favoriteFaceIds
+          : [face.id, ...s.favoriteFaceIds],
       }));
       getState().selectFace(face.id);
       schedulePersist(getState);
+    },
+
+    updateCustomFace: (face) => {
+      setState((s) => ({
+        customFaces: s.customFaces.map((f) => (f.id === face.id ? face : f)),
+      }));
+      schedulePersist(getState);
+    },
+
+    deleteCustomFace: (faceId) => {
+      setState((s) => {
+        const nextFaces = s.customFaces.filter((f) => f.id !== faceId);
+        const nextManuscripts = s.manuscripts.map((m) =>
+          m.typography.faceId === faceId
+            ? { ...m, typography: { ...m.typography, faceId: 'caveat' } }
+            : m
+        );
+        return {
+          customFaces: nextFaces,
+          favoriteFaceIds: s.favoriteFaceIds.filter((id) => id !== faceId),
+          manuscripts: nextManuscripts,
+        };
+      });
+      schedulePersist(getState);
+    },
+
+    addCustomMockup: (mockup) => {
+      setState((s) => ({
+        customMockups: [mockup, ...s.customMockups],
+      }));
+      getState().selectCustomMockup(mockup.id);
+      schedulePersist(getState);
+    },
+
+    updateCustomMockup: (mockup) => {
+      setState((s) => ({
+        customMockups: s.customMockups.map((m) => (m.id === mockup.id ? mockup : m)),
+      }));
+      schedulePersist(getState);
+    },
+
+    deleteCustomMockup: (mockupId) => {
+      setState((s) => {
+        const nextMockups = s.customMockups.filter((m) => m.id !== mockupId);
+        const nextManuscripts = s.manuscripts.map((m) =>
+          m.paper.customMockupId === mockupId
+            ? {
+                ...m,
+                paper: {
+                  ...m.paper,
+                  customMockupId: undefined,
+                  customPhotoDataUrl: undefined,
+                  category: 'flat' as const,
+                },
+              }
+            : m
+        );
+        return {
+          customMockups: nextMockups,
+          manuscripts: nextManuscripts,
+        };
+      });
+      schedulePersist(getState);
+    },
+
+    selectCustomMockup: (mockupId) => {
+      const mockup = getState().customMockups.find((m) => m.id === mockupId);
+      if (!mockup) return;
+      mutateActive(
+        (m) => ({
+          ...m,
+          paper: {
+            ...m.paper,
+            category: 'mockup',
+            mockupKind: 'custom',
+            customMockupId: mockup.id,
+            customPhotoDataUrl: mockup.rightPhotoDataUrl,
+          },
+          margins: mockup.margins
+            ? { ...m.margins, ...mockup.margins }
+            : m.margins,
+        }),
+        true
+      );
     },
 
     getActiveManuscript: () => {
