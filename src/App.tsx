@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { Download, Eye, Loader2, PenLine, SlidersHorizontal } from 'lucide-react';
+import { Analytics } from '@vercel/analytics/react';
 import { CustomStudioModal } from './components/CustomStudioModal';
 import { InspectorPanel } from './components/InspectorPanel';
 import { LivePreview } from './components/LivePreview';
@@ -192,6 +193,7 @@ export function App() {
           <Route path="/terms" element={<LegalPage kind="terms" />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        <Analytics />
       </BrowserRouter>
     </MotionConfig>
   );
