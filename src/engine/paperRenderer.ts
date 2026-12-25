@@ -1,6 +1,6 @@
 import { CANONICAL_PAGE_HEIGHT, CANONICAL_PAGE_WIDTH, MM_TO_PX, MOCKUP_PAPER_OPTIONS } from '../data/catalog';
 import type { CustomMockup, PaperConfig, RealismProfile } from '../types/studio';
-import { getFlatPaperLineGrid } from './lineDetector';
+import { getFlatPaperLineGrid, resolveCustomMockupSide } from './lineDetector';
 import { createSeededRng } from './prng';
 
 const imageCache = new Map<string, HTMLImageElement>();
@@ -54,13 +54,8 @@ export function getMockupImageUrl(
       : undefined;
     if (saved) {
       if (saved.leftPhotoDataUrl) {
-        // Real Facing-Page Pair:
-        // LTR: Page 1 (idx 0) = Right, Page 2 (idx 1) = Left
-        // RTL: Page 1 (idx 0) = Left,  Page 2 (idx 1) = Right
-        const useRight =
-          direction === 'ltr' ? pageIndex % 2 === 0 : pageIndex % 2 === 1;
-        const pickRight = saved.swapSides ? !useRight : useRight;
-        return pickRight ? saved.rightPhotoDataUrl : saved.leftPhotoDataUrl;
+        const side = resolveCustomMockupSide(saved, pageIndex, direction);
+        return side === 'right' ? saved.rightPhotoDataUrl : saved.leftPhotoDataUrl;
       }
       return saved.rightPhotoDataUrl;
     }

@@ -26,6 +26,7 @@ import { getMarginBoxPx, loadImageCached } from '../engine/paperRenderer';
 import {
   applyLineGridAdjustments,
   detectRuledLinesFromImage,
+  type CustomMockupPageGrids,
 } from '../engine/lineDetector';
 import type { PaperLineGrid } from '../types/studio';
 import { useStudioStore } from '../store/useStudioStore';
@@ -50,7 +51,7 @@ export const LivePreview: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [fontsVersion, setFontsVersion] = useState(0);
-  const [customLineGrid, setCustomLineGrid] = useState<PaperLineGrid | null>(null);
+  const [customLineGrid, setCustomLineGrid] = useState<PaperLineGrid | CustomMockupPageGrids | null>(null);
   const [downloadingOne, setDownloadingOne] = useState(false);
   const [flipTick, setFlipTick] = useState(0);
   const renderTokenRef = useRef(0);
@@ -73,7 +74,7 @@ export const LivePreview: React.FC = () => {
     };
   }, [face.family, face.glyphSet]);
 
-  // Auto-detect ruled lines once when a user uploads a custom notebook photo
+  // Auto-detect ruled lines (both Right and Left for Facing-Page Pairs) when using a custom notebook photo
   useEffect(() => {
     let activeEffect = true;
     if (active.paper.category === 'mockup' && active.paper.mockupKind === 'custom') {
@@ -83,21 +84,27 @@ export const LivePreview: React.FC = () => {
       if (saved) {
         if (!saved.isLined) {
           setCustomLineGrid(null);
-        } else if (saved.rightLineGrid) {
-          setCustomLineGrid(
-            applyLineGridAdjustments(
-              saved.rightLineGrid,
-              saved.lineOffsetPx ?? 0,
-              saved.lineTiltDeg ?? 0
-            )
-          );
         } else {
-          loadImageCached(saved.rightPhotoDataUrl).then((img) => {
+          const offset = saved.lineOffsetPx ?? 0;
+          const tilt = saved.lineTiltDeg ?? 0;
+          const resolveSide = async (
+            dataUrl: string,
+            cached?: PaperLineGrid | null
+          ): Promise<PaperLineGrid | null> => {
+            if (cached) return applyLineGridAdjustments(cached, offset, tilt);
+            const img = await loadImageCached(dataUrl);
+            const detected = img ? detectRuledLinesFromImage(img, dataUrl) : null;
+            return applyLineGridAdjustments(detected, offset, tilt);
+          };
+
+          Promise.all([
+            resolveSide(saved.rightPhotoDataUrl, saved.rightLineGrid),
+            saved.leftPhotoDataUrl
+              ? resolveSide(saved.leftPhotoDataUrl, saved.leftLineGrid)
+              : Promise.resolve(undefined),
+          ]).then(([right, left]) => {
             if (!activeEffect) return;
-            const detected = img ? detectRuledLinesFromImage(img, saved.rightPhotoDataUrl) : null;
-            setCustomLineGrid(
-              applyLineGridAdjustments(detected, saved.lineOffsetPx ?? 0, saved.lineTiltDeg ?? 0)
-            );
+            setCustomLineGrid(saved.leftPhotoDataUrl ? { right, left } : { right });
           });
         }
       } else if (active.paper.customPhotoDataUrl) {

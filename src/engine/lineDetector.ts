@@ -1,12 +1,92 @@
 import { CANONICAL_PAGE_HEIGHT, CANONICAL_PAGE_WIDTH, MM_TO_PX } from '../data/catalog';
 import { MOCKUP_LINE_GRIDS } from '../data/mockupLineGrids';
 import type {
+  CustomMockup,
   PaperBounds,
   PaperConfig,
   PaperLineGrid,
   PhotoLightingProfile,
   RuledLineGuide,
 } from '../types/studio';
+
+export interface CustomMockupPageGrids {
+  right: PaperLineGrid | null;
+  left?: PaperLineGrid | null;
+}
+
+/**
+ * Single source of truth for picking which photo side of a Facing-Page Pair
+ * is shown on a given page index and reading direction.
+ */
+export function resolveCustomMockupSide(
+  saved: Pick<CustomMockup, 'leftPhotoDataUrl' | 'swapSides'>,
+  pageIndex: number,
+  direction: 'ltr' | 'rtl'
+): 'right' | 'left' {
+  if (!saved.leftPhotoDataUrl) return 'right';
+  const useRight =
+    direction === 'ltr' ? pageIndex % 2 === 0 : pageIndex % 2 === 1;
+  const pickRight = saved.swapSides ? !useRight : useRight;
+  return pickRight ? 'right' : 'left';
+}
+
+export function isCustomMockupPageGrids(
+  value: PaperLineGrid | CustomMockupPageGrids | null | undefined
+): value is CustomMockupPageGrids {
+  return Boolean(value && typeof value === 'object' && 'right' in value);
+}
+
+/**
+ * Resolve the exact ruled-line grid for a specific page index.
+ * Handles custom Facing-Page Pairs (distinct Left/Right grids), single-photo
+ * mockups, built-in mockups, and procedural flat ruled sheets.
+ */
+export function resolvePageLineGrid(
+  paper: PaperConfig,
+  customMockups: CustomMockup[] | undefined,
+  pageIndex: number,
+  direction: 'ltr' | 'rtl',
+  rawBaseLineH: number,
+  topOffsetPx: number,
+  override?: PaperLineGrid | CustomMockupPageGrids | null
+): PaperLineGrid | null {
+  if (override !== undefined) {
+    if (isCustomMockupPageGrids(override)) {
+      const saved =
+        paper.category === 'mockup' && paper.mockupKind === 'custom' && paper.customMockupId
+          ? customMockups?.find((m) => m.id === paper.customMockupId)
+          : undefined;
+      if (saved && saved.leftPhotoDataUrl) {
+        const side = resolveCustomMockupSide(saved, pageIndex, direction);
+        return side === 'left' ? (override.left ?? override.right) : override.right;
+      }
+      return override.right;
+    }
+    return override;
+  }
+
+  if (paper.category === 'mockup' && paper.mockupKind === 'custom') {
+    const saved = paper.customMockupId
+      ? customMockups?.find((m) => m.id === paper.customMockupId)
+      : undefined;
+    if (saved) {
+      if (!saved.isLined) return null;
+      const side = resolveCustomMockupSide(saved, pageIndex, direction);
+      const rawGrid =
+        side === 'left'
+          ? (saved.leftLineGrid ?? saved.rightLineGrid ?? null)
+          : (saved.rightLineGrid ?? null);
+      return applyLineGridAdjustments(
+        rawGrid,
+        saved.lineOffsetPx ?? 0,
+        saved.lineTiltDeg ?? 0
+      );
+    }
+    return null;
+  }
+
+  return getStaticPaperLineGrid(paper, rawBaseLineH, topOffsetPx);
+}
 
 export interface DetectedPageGeometry {
   paperBounds: PaperBounds;

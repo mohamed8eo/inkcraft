@@ -14,31 +14,84 @@ export type DocBlock =
   | { kind: 'heading'; level: number; spans: StyledSpan[] }
   | { kind: 'paragraph'; spans: StyledSpan[] }
   | { kind: 'blockquote'; spans: StyledSpan[] }
-  | { kind: 'list-item'; ordered: boolean; index: number; checked?: boolean; spans: StyledSpan[] }
+  | {
+      kind: 'list-item';
+      ordered: boolean;
+      index: number;
+      checked?: boolean;
+      indent?: number;
+      spans: StyledSpan[];
+    }
   | { kind: 'code'; text: string }
   | { kind: 'table'; headers: StyledSpan[][]; rows: StyledSpan[][][] }
   | { kind: 'hr' }
   | { kind: 'page-break' };
 
 /**
- * Parse inline markdown tokens + support ==highlight== and <u>underline</u>.
+ * Scan raw text runs for custom inline tags (`==highlight==`, `<u>...</u>`)
+ * while preserving the active outer style state across token boundaries so
+ * nested combinations like `**bold ==highlighted** text==` or `<u>*italic*</u>`
+ * stay properly styled.
  */
-function parseInlineText(raw: string, baseStyle: Partial<StyledSpan> = {}): StyledSpan[] {
-  const result: StyledSpan[] = [];
-  // First split custom ==highlight== syntax
-  const parts = raw.split(/(==[^=\n]+==)/g);
-  for (const part of parts) {
-    if (!part) continue;
-    if (part.startsWith('==') && part.endsWith('==') && part.length > 4) {
-      result.push(...parseInlineTokens(marked.lexer(part.slice(2, -2)), { ...baseStyle, highlight: true }));
-    } else {
-      result.push(...parseInlineTokens(marked.lexer(part), baseStyle));
-    }
-  }
-  return result;
+interface InlineState {
+  underline: boolean;
+  highlight: boolean;
 }
 
-function flattenInlineTokens(tokens: Token[] | undefined, style: Partial<StyledSpan>): StyledSpan[] {
+function pushTextWithCustomMarkers(
+  out: StyledSpan[],
+  text: string,
+  style: Partial<StyledSpan>,
+  state: InlineState
+): void {
+  if (!text) return;
+  const markerRe = /(==|<\/?u>)/gi;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = markerRe.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      const chunk = text.slice(lastIndex, match.index);
+      const span: StyledSpan = { text: chunk, ...style };
+      if (state.underline) span.underline = true;
+      if (state.highlight) span.highlight = true;
+      out.push(span);
+    }
+    const token = match[0].toLowerCase();
+    if (token === '==') {
+      state.highlight = !state.highlight;
+    } else if (token === '<u>') {
+      state.underline = true;
+    } else if (token === '</u>') {
+      state.underline = false;
+    }
+    lastIndex = markerRe.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    const chunk = text.slice(lastIndex);
+    const span: StyledSpan = { text: chunk, ...style };
+    if (state.underline) span.underline = true;
+    if (state.highlight) span.highlight = true;
+    out.push(span);
+  }
+}
+
+function applyState(
+  style: Partial<StyledSpan>,
+  state: InlineState
+): Partial<StyledSpan> {
+  const next: Partial<StyledSpan> = { ...style };
+  if (state.underline) next.underline = true;
+  if (state.highlight) next.highlight = true;
+  return next;
+}
+
+function flattenInlineTokens(
+  tokens: Token[] | undefined,
+  style: Partial<StyledSpan>,
+  state: InlineState
+): StyledSpan[] {
   if (!tokens) return [];
   const out: StyledSpan[] = [];
 
@@ -47,89 +100,106 @@ function flattenInlineTokens(tokens: Token[] | undefined, style: Partial<StyledS
       case 'text': {
         const t = tok as Tokens.Text;
         if (t.tokens && t.tokens.length > 0) {
-          out.push(...flattenInlineTokens(t.tokens, style));
+          out.push(...flattenInlineTokens(t.tokens, style, state));
         } else {
-          // Handle inline <u>...</u> inside text
-          const uParts = t.text.split(/(<u>.*?<\/u>)/gi);
-          for (const up of uParts) {
-            if (!up) continue;
-            if (/^<u>.*<\/u>$/i.test(up)) {
-              out.push({ text: up.slice(3, -4), ...style, underline: true });
-            } else {
-              out.push({ text: up, ...style });
-            }
-          }
+          pushTextWithCustomMarkers(out, t.text, style, state);
         }
         break;
       }
       case 'strong':
-        out.push(...flattenInlineTokens((tok as Tokens.Strong).tokens, { ...style, bold: true }));
+        out.push(
+          ...flattenInlineTokens((tok as Tokens.Strong).tokens, { ...style, bold: true }, state)
+        );
         break;
       case 'em':
-        out.push(...flattenInlineTokens((tok as Tokens.Em).tokens, { ...style, italic: true }));
+        out.push(
+          ...flattenInlineTokens((tok as Tokens.Em).tokens, { ...style, italic: true }, state)
+        );
         break;
       case 'del':
-        out.push(...flattenInlineTokens((tok as Tokens.Del).tokens, { ...style, strike: true }));
+        out.push(
+          ...flattenInlineTokens((tok as Tokens.Del).tokens, { ...style, strike: true }, state)
+        );
         break;
       case 'codespan':
-        out.push({ text: (tok as Tokens.Codespan).text, ...style, code: true });
+        out.push({
+          text: (tok as Tokens.Codespan).text,
+          ...applyState(style, state),
+          code: true,
+        });
         break;
       case 'link':
-        out.push(...flattenInlineTokens((tok as Tokens.Link).tokens, { ...style, underline: true }));
+        out.push(
+          ...flattenInlineTokens(
+            (tok as Tokens.Link).tokens,
+            { ...style, underline: true },
+            state
+          )
+        );
         break;
       case 'escape':
-        out.push({ text: (tok as Tokens.Escape).text, ...style });
+        out.push({
+          text: (tok as Tokens.Escape).text,
+          ...applyState(style, state),
+        });
         break;
       case 'br':
-        out.push({ text: '\n', ...style });
+        out.push({ text: '\n', ...applyState(style, state) });
         break;
       case 'paragraph':
-        out.push(...flattenInlineTokens((tok as Tokens.Paragraph).tokens, style));
+        out.push(...flattenInlineTokens((tok as Tokens.Paragraph).tokens, style, state));
         break;
       case 'html': {
-        const raw = (tok as Tokens.HTML).raw.trim();
-        if (/^<u>$/i.test(raw)) {
-          style = { ...style, underline: true };
-        } else if (/^<\/u>$/i.test(raw)) {
-          style = { ...style, underline: false };
+        const raw = (tok as Tokens.HTML).raw.trim().toLowerCase();
+        if (raw === '<u>') {
+          state.underline = true;
+        } else if (raw === '</u>') {
+          state.underline = false;
         }
         break;
       }
       default: {
         const rawText = (tok as { text?: string }).text;
-        if (rawText) out.push({ text: rawText, ...style });
+        if (rawText) pushTextWithCustomMarkers(out, rawText, style, state);
       }
     }
   }
   return out;
 }
 
-function parseInlineTokens(tokens: Token[], style: Partial<StyledSpan>): StyledSpan[] {
+/**
+ * Parse inline markdown tokens + nested ==highlight== and <u>underline</u>.
+ * Uses a single marked.lexer pass with a shared open-tag state so overlapping
+ * markers like `**bold ==highlighted** text==` never split or break AST tokens.
+ */
+function parseInlineText(raw: string, baseStyle: Partial<StyledSpan> = {}): StyledSpan[] {
+  if (!raw) return [];
+  const state: InlineState = {
+    underline: Boolean(baseStyle.underline),
+    highlight: Boolean(baseStyle.highlight),
+  };
+  const tokens = marked.lexer(raw);
   const out: StyledSpan[] = [];
   for (const t of tokens) {
     if (t.type === 'paragraph') {
-      out.push(...flattenInlineTokens((t as Tokens.Paragraph).tokens, style));
+      out.push(...flattenInlineTokens((t as Tokens.Paragraph).tokens, baseStyle, state));
     } else if (t.type === 'text') {
-      out.push(...flattenInlineTokens([t], style));
+      out.push(...flattenInlineTokens([t], baseStyle, state));
     } else if (t.type === 'space') {
       // skip block spacing
     } else {
-      out.push(...flattenInlineTokens([t], style));
+      out.push(...flattenInlineTokens([t], baseStyle, state));
     }
   }
   return out;
 }
 
-export function parseMarkdownToBlocks(markdown: string): DocBlock[] {
-  if (!markdown.trim()) return [];
-  const blocks: DocBlock[] = [];
-  const tokens = marked.lexer(markdown);
-
+function collectBlockTokens(tokens: Token[], out: DocBlock[], listDepth = 0): void {
   for (const token of tokens) {
     switch (token.type) {
       case 'heading': {
         const h = token as Tokens.Heading;
-        blocks.push({
+        out.push({
           kind: 'heading',
           level: h.depth,
           spans: parseInlineText(h.text),
@@ -140,9 +210,9 @@ export function parseMarkdownToBlocks(markdown: string): DocBlock[] {
         const p = token as Tokens.Paragraph;
         const trimmed = p.text.trim();
         if (trimmed === '---page---' || trimmed === '\\pagebreak') {
-          blocks.push({ kind: 'page-break' });
+          out.push({ kind: 'page-break' });
         } else {
-          blocks.push({
+          out.push({
             kind: 'paragraph',
             spans: parseInlineText(p.text),
           });
@@ -151,47 +221,94 @@ export function parseMarkdownToBlocks(markdown: string): DocBlock[] {
       }
       case 'blockquote': {
         const bq = token as Tokens.Blockquote;
-        blocks.push({
-          kind: 'blockquote',
-          spans: parseInlineText(bq.text),
-        });
+        const innerBlocks: DocBlock[] = [];
+        if (bq.tokens && bq.tokens.length > 0) {
+          collectBlockTokens(bq.tokens, innerBlocks, listDepth);
+        } else {
+          innerBlocks.push({ kind: 'paragraph', spans: parseInlineText(bq.text) });
+        }
+        for (const inner of innerBlocks) {
+          if (inner.kind === 'paragraph' || inner.kind === 'blockquote') {
+            out.push({ kind: 'blockquote', spans: inner.spans });
+          } else if (inner.kind === 'heading') {
+            out.push({
+              kind: 'blockquote',
+              spans: inner.spans.map((s) => ({ ...s, bold: true })),
+            });
+          } else if (inner.kind === 'list-item') {
+            const prefix = inner.ordered ? `${inner.index}. ` : '• ';
+            out.push({
+              kind: 'blockquote',
+              spans: [{ text: prefix }, ...inner.spans],
+            });
+          } else {
+            out.push(inner);
+          }
+        }
         break;
       }
       case 'list': {
         const list = token as Tokens.List;
         let idx = typeof list.start === 'number' ? list.start : 1;
         for (const item of list.items) {
-          // Strip task checkbox prefix if marked leaves it in text
-          const cleanText = item.text.replace(/^\[[ xX]\]\s+/, '');
-          blocks.push({
+          // Extract primary inline content separately from any nested sub-lists
+          const inlineParts: string[] = [];
+          const nestedLists: Tokens.List[] = [];
+          if (item.tokens && item.tokens.length > 0) {
+            for (const sub of item.tokens) {
+              if (sub.type === 'list') {
+                nestedLists.push(sub as Tokens.List);
+              } else if (sub.type === 'text' || sub.type === 'paragraph') {
+                const txt = (sub as { text?: string }).text ?? '';
+                if (txt) inlineParts.push(txt);
+              } else if ('raw' in sub && typeof sub.raw === 'string' && sub.type !== 'space') {
+                const trimmedRaw = sub.raw.trim();
+                if (trimmedRaw) inlineParts.push(trimmedRaw);
+              }
+            }
+          }
+          const rawPrimary = inlineParts.length > 0 ? inlineParts.join(' ') : item.text;
+          const cleanText = rawPrimary.replace(/^\[[ xX]\]\s+/, '');
+          out.push({
             kind: 'list-item',
             ordered: Boolean(list.ordered),
             index: idx++,
             checked: item.task ? Boolean(item.checked) : undefined,
+            indent: listDepth > 0 ? listDepth : undefined,
             spans: parseInlineText(cleanText),
           });
+          if (nestedLists.length > 0) {
+            collectBlockTokens(nestedLists, out, listDepth + 1);
+          }
         }
         break;
       }
       case 'code': {
         const c = token as Tokens.Code;
-        blocks.push({ kind: 'code', text: c.text });
+        out.push({ kind: 'code', text: c.text });
         break;
       }
       case 'table': {
         const tbl = token as Tokens.Table;
         const headers = tbl.header.map((cell) => parseInlineText(cell.text, { bold: true }));
         const rows = tbl.rows.map((row) => row.map((cell) => parseInlineText(cell.text)));
-        blocks.push({ kind: 'table', headers, rows });
+        out.push({ kind: 'table', headers, rows });
         break;
       }
       case 'hr':
-        blocks.push({ kind: 'hr' });
+        out.push({ kind: 'hr' });
         break;
       default:
         break;
     }
   }
+}
+
+export function parseMarkdownToBlocks(markdown: string): DocBlock[] {
+  if (!markdown.trim()) return [];
+  const blocks: DocBlock[] = [];
+  const tokens = marked.lexer(markdown);
+  collectBlockTokens(tokens, blocks, 0);
   return blocks;
 }
 

@@ -6,10 +6,13 @@ import { paginateManuscript, renderPageToCanvas } from './handwritingEngine';
 import {
   applyLineGridAdjustments,
   detectRuledLinesFromImage,
+  type CustomMockupPageGrids,
 } from './lineDetector';
 import { loadImageCached } from './paperRenderer';
 
-async function resolveCustomLineGrid(manuscript: Manuscript): Promise<PaperLineGrid | null | undefined> {
+async function resolveCustomLineGrid(
+  manuscript: Manuscript
+): Promise<PaperLineGrid | CustomMockupPageGrids | null | undefined> {
   if (manuscript.paper.category === 'mockup' && manuscript.paper.mockupKind === 'custom') {
     const customMockups = useStudioStore.getState().customMockups;
     const saved = manuscript.paper.customMockupId
@@ -17,19 +20,28 @@ async function resolveCustomLineGrid(manuscript: Manuscript): Promise<PaperLineG
       : undefined;
     if (saved) {
       if (!saved.isLined) return null;
-      const baseGrid = saved.rightLineGrid
+      const offset = saved.lineOffsetPx ?? 0;
+      const tilt = saved.lineTiltDeg ?? 0;
+      const rightImg = saved.rightLineGrid ? null : await loadImageCached(saved.rightPhotoDataUrl);
+      const baseRightGrid = saved.rightLineGrid
         ? saved.rightLineGrid
-        : (await loadImageCached(saved.rightPhotoDataUrl))
-          ? detectRuledLinesFromImage(
-              (await loadImageCached(saved.rightPhotoDataUrl))!,
-              saved.rightPhotoDataUrl
-            )
+        : rightImg
+          ? detectRuledLinesFromImage(rightImg, saved.rightPhotoDataUrl)
           : null;
-      return applyLineGridAdjustments(
-        baseGrid,
-        saved.lineOffsetPx ?? 0,
-        saved.lineTiltDeg ?? 0
-      );
+      const right = applyLineGridAdjustments(baseRightGrid, offset, tilt);
+
+      if (!saved.leftPhotoDataUrl) {
+        return { right };
+      }
+
+      const leftImg = saved.leftLineGrid ? null : await loadImageCached(saved.leftPhotoDataUrl);
+      const baseLeftGrid = saved.leftLineGrid
+        ? saved.leftLineGrid
+        : leftImg
+          ? detectRuledLinesFromImage(leftImg, saved.leftPhotoDataUrl)
+          : null;
+      const left = applyLineGridAdjustments(baseLeftGrid, offset, tilt);
+      return { right, left };
     }
     if (manuscript.paper.customPhotoDataUrl) {
       const img = await loadImageCached(manuscript.paper.customPhotoDataUrl);

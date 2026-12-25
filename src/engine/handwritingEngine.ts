@@ -9,7 +9,8 @@ import {
 import {
   evalRuledLineSlope,
   evalRuledLineY,
-  getStaticPaperLineGrid,
+  resolvePageLineGrid,
+  type CustomMockupPageGrids,
 } from './lineDetector';
 import { parseMarkdownToBlocks, spansToPlainText, type DocBlock, type StyledSpan } from './markdownParser';
 import {
@@ -44,6 +45,7 @@ export interface RenderedLine {
   words: WordToken[];
   bulletPrefix?: string;
   checked?: boolean;
+  listIndent?: number;
   isFirstLineOfBlock?: boolean;
   isLastLineOfBlock?: boolean;
 }
@@ -71,6 +73,7 @@ export interface PageTableItem {
   rows: StyledSpan[][][];
   rowHeight: number;
   direction: 'ltr' | 'rtl';
+  ruledLine?: RuledLineGuide;
 }
 
 export interface PageCodeBoxItem {
@@ -81,6 +84,7 @@ export interface PageCodeBoxItem {
   height: number;
   lines: string[];
   lineHeight: number;
+  ruledLine?: RuledLineGuide;
 }
 
 export type PageDrawable = PageLayoutItem | PageHrItem | PageTableItem | PageCodeBoxItem;
@@ -208,7 +212,7 @@ export function paginateManuscript(
   manuscript: Manuscript,
   face: HandwritingFace,
   measureCtx: CanvasRenderingContext2D,
-  customLineGrid?: PaperLineGrid | null
+  customLineGrid?: PaperLineGrid | CustomMockupPageGrids | null
 ): PaginatedPage[] {
   const blocks: DocBlock[] = parseMarkdownToBlocks(manuscript.content);
   const globalDir =
@@ -216,42 +220,55 @@ export function paginateManuscript(
       ? detectTextDirection(manuscript.content)
       : manuscript.direction;
 
+  const customMockups = useStudioStore.getState().customMockups;
   const rawBaseSize = manuscript.typography.fontSize;
   const rawBaseLineH = Math.max(24, rawBaseSize * manuscript.typography.lineHeight);
-  const firstBox = getMarginBoxPx(manuscript.margins, 0, manuscript.paper);
-  const lineGrid =
-    customLineGrid !== undefined
-      ? customLineGrid
-      : getStaticPaperLineGrid(manuscript.paper, rawBaseLineH, firstBox.top + rawBaseLineH * 0.85);
-
-  const baseSize = resolveEffectiveFontSize(manuscript, face, lineGrid);
-  const baseLineH = lineGrid ? lineGrid.avgSpacing : rawBaseLineH;
   const paraGap = Math.max(0, manuscript.typography.paragraphSpacing);
 
   const pages: PaginatedPage[] = [];
   let pageIndex = 0;
   let currentItems: PageDrawable[] = [];
-  let box = getMarginBoxPx(manuscript.margins, pageIndex, manuscript.paper);
 
-  const findStartGridIdx = (pageBox: { top: number; bottom: number }): number => {
-    if (!lineGrid) return 0;
-    const minTopY = pageBox.top + baseSize * 0.35;
-    const idx = lineGrid.lines.findIndex((ln) => ln.yMid >= minTopY);
+  let box = getMarginBoxPx(manuscript.margins, pageIndex, manuscript.paper);
+  let lineGrid = resolvePageLineGrid(
+    manuscript.paper,
+    customMockups,
+    pageIndex,
+    globalDir,
+    rawBaseLineH,
+    box.top + rawBaseLineH * 0.85,
+    customLineGrid
+  );
+  let baseSize = resolveEffectiveFontSize(manuscript, face, lineGrid);
+  let baseLineH = lineGrid ? lineGrid.avgSpacing : rawBaseLineH;
+
+  const findStartGridIdx = (
+    pageBox: { top: number; bottom: number },
+    activeGrid: PaperLineGrid | null,
+    activeSize: number
+  ): number => {
+    if (!activeGrid) return 0;
+    const minTopY = pageBox.top + activeSize * 0.35;
+    const idx = activeGrid.lines.findIndex((ln) => ln.yMid >= minTopY);
     return idx >= 0 ? idx : 0;
   };
 
-  const findLastGridIdx = (pageBox: { bottom: number }): number => {
-    if (!lineGrid) return 0;
-    const maxBottomY = CANONICAL_PAGE_HEIGHT - pageBox.bottom - baseSize * 0.2;
-    let last = lineGrid.lines.length - 1;
-    while (last > 0 && lineGrid.lines[last].yMid > maxBottomY) {
+  const findLastGridIdx = (
+    pageBox: { bottom: number },
+    activeGrid: PaperLineGrid | null,
+    activeSize: number
+  ): number => {
+    if (!activeGrid) return 0;
+    const maxBottomY = CANONICAL_PAGE_HEIGHT - pageBox.bottom - activeSize * 0.2;
+    let last = activeGrid.lines.length - 1;
+    while (last > 0 && activeGrid.lines[last].yMid > maxBottomY) {
       last--;
     }
     return last;
   };
 
-  let gridIdx = findStartGridIdx(box);
-  let lastGridIdx = findLastGridIdx(box);
+  let gridIdx = findStartGridIdx(box, lineGrid, baseSize);
+  let lastGridIdx = findLastGridIdx(box, lineGrid, baseSize);
   // Start cleanly inside top paper margin when using free-flow (unruled) paper
   let y = lineGrid
     ? lineGrid.lines[gridIdx].yMid + lineGrid.baselineOffsetPx
@@ -285,8 +302,19 @@ export function paginateManuscript(
     pageIndex++;
     currentItems = [];
     box = getMarginBoxPx(manuscript.margins, pageIndex, manuscript.paper);
-    gridIdx = findStartGridIdx(box);
-    lastGridIdx = findLastGridIdx(box);
+    lineGrid = resolvePageLineGrid(
+      manuscript.paper,
+      customMockups,
+      pageIndex,
+      globalDir,
+      rawBaseLineH,
+      box.top + rawBaseLineH * 0.85,
+      customLineGrid
+    );
+    baseSize = resolveEffectiveFontSize(manuscript, face, lineGrid);
+    baseLineH = lineGrid ? lineGrid.avgSpacing : rawBaseLineH;
+    gridIdx = findStartGridIdx(box, lineGrid, baseSize);
+    lastGridIdx = findLastGridIdx(box, lineGrid, baseSize);
     y = lineGrid
       ? lineGrid.lines[gridIdx].yMid + lineGrid.baselineOffsetPx
       : box.top + baseLineH * 1.15;
@@ -341,6 +369,7 @@ export function paginateManuscript(
       const boxH = rawLines.length * codeLineH + 24;
       ensureVerticalSpace(boxH);
       const startY = y - baseLineH * 0.55;
+      const ruledLine = lineGrid ? lineGrid.lines[Math.min(gridIdx, lineGrid.lines.length - 1)] : undefined;
       currentItems.push({
         type: 'code-box',
         y: startY,
@@ -349,6 +378,7 @@ export function paginateManuscript(
         height: boxH,
         lines: rawLines,
         lineHeight: codeLineH,
+        ruledLine,
       });
       advanceToY(startY + boxH + (lineGrid ? baseLineH * 0.35 : paraGap));
       continue;
@@ -359,6 +389,7 @@ export function paginateManuscript(
       const totalH = (block.rows.length + 1) * rowH + 12;
       ensureVerticalSpace(totalH);
       const startY = y - baseLineH * 0.55;
+      const ruledLine = lineGrid ? lineGrid.lines[Math.min(gridIdx, lineGrid.lines.length - 1)] : undefined;
       currentItems.push({
         type: 'table',
         y: startY,
@@ -368,6 +399,7 @@ export function paginateManuscript(
         rows: block.rows,
         rowHeight: rowH,
         direction: globalDir,
+        ruledLine,
       });
       advanceToY(startY + totalH + (lineGrid ? baseLineH * 0.45 : paraGap * 1.1));
       continue;
@@ -405,7 +437,8 @@ export function paginateManuscript(
         : baseLineH;
     const blockDir = containsArabic(spansToPlainText(block.spans)) ? 'rtl' : globalDir;
 
-    const indent = isQuote ? 26 : isList ? 28 : 0;
+    const listIndent = isList ? (block.indent ?? 0) * 22 : 0;
+    const indent = (isQuote ? 26 : isList ? 28 : 0) + listIndent;
     // Reserve breathing room for per-word spacing/scale jitter so words never clip at the right margin
     const r = manuscript.realism;
     const jitterReserve = 12 + r.scaleJitter * 14 + (r.corrections ? 28 : 0);
@@ -453,6 +486,7 @@ export function paginateManuscript(
                   : '•'
               : undefined,
           checked: isList && li === 0 ? block.checked : undefined,
+          listIndent: isList ? block.indent : undefined,
           isFirstLineOfBlock: li === 0,
           isLastLineOfBlock: li === wrapped.length - 1,
         },
@@ -600,6 +634,16 @@ export async function renderPageToCanvas(
 
     if (item.type === 'code-box') {
       ctx.save();
+      if (lineGrid && item.ruledLine) {
+        const midX = item.left + item.width / 2;
+        const slope = evalRuledLineSlope(lineGrid, item.ruledLine, midX, flipX);
+        const angle = Math.atan(slope);
+        if (Math.abs(angle) > 0.002) {
+          ctx.translate(midX, item.y + item.height / 2);
+          ctx.rotate(angle);
+          ctx.translate(-midX, -(item.y + item.height / 2));
+        }
+      }
       ctx.fillStyle = hexToRgba('#2b3340', 0.06);
       ctx.strokeStyle = hexToRgba(ink, 0.35);
       ctx.lineWidth = 1.4;
@@ -625,6 +669,16 @@ export async function renderPageToCanvas(
       const cols = Math.max(1, item.headers.length);
       const colW = item.width / cols;
       const totalH = (item.rows.length + 1) * item.rowHeight;
+      if (lineGrid && item.ruledLine) {
+        const midX = item.left + item.width / 2;
+        const slope = evalRuledLineSlope(lineGrid, item.ruledLine, midX, flipX);
+        const angle = Math.atan(slope);
+        if (Math.abs(angle) > 0.002) {
+          ctx.translate(midX, item.y + totalH / 2);
+          ctx.rotate(angle);
+          ctx.translate(-midX, -(item.y + totalH / 2));
+        }
+      }
       ctx.strokeStyle = hexToRgba(ink, 0.55);
       ctx.lineWidth = 1.4;
 
@@ -641,7 +695,7 @@ export async function renderPageToCanvas(
         ctx.stroke();
       }
 
-      // Draw cell contents
+      // Draw styled cell contents (supports bold/italic/underline/highlight/strike/code & custom Glyph Sets)
       const cellSize = Math.max(14, baseSize * 0.8);
       const drawRow = (cells: StyledSpan[][], ri: number, isHeader: boolean) => {
         if (isHeader) {
@@ -649,15 +703,91 @@ export async function renderPageToCanvas(
           ctx.fillRect(item.left + 1, item.y + 1, item.width - 2, item.rowHeight - 2);
         }
         cells.forEach((spans, ci) => {
-          const text = spansToPlainText(spans);
-          const colIdx = item.direction === 'rtl' ? cols - 1 - ci : ci;
-          const cx = item.left + colIdx * colW + (item.direction === 'rtl' ? colW - 10 : 10);
+          const isRtlCell = item.direction === 'rtl';
+          const colIdx = isRtlCell ? cols - 1 - ci : ci;
+          const cellLeft = item.left + colIdx * colW + 10;
+          const maxCellW = Math.max(20, colW - 20);
           const cy = item.y + ri * item.rowHeight + item.rowHeight * 0.68;
-          ctx.font = getFontString(face, cellSize, isHeader);
-          ctx.fillStyle = hexToRgba(ink, isHeader ? 0.96 : 0.88);
-          ctx.direction = item.direction;
-          ctx.textAlign = item.direction === 'rtl' ? 'right' : 'left';
-          ctx.fillText(text, cx, cy, colW - 18);
+          const tokens = tokenizeSpans(
+            spans,
+            ctx,
+            face,
+            cellSize,
+            manuscript.typography.letterSpacing,
+            manuscript.typography.wordSpacing
+          );
+          const spaceW = Math.max(4, cellSize * 0.26);
+          const totalW =
+            tokens.reduce((acc, tk, idx) => acc + tk.width + (tk.spaceAfter && idx < tokens.length - 1 ? spaceW : 0), 0);
+          const fitScale = totalW > maxCellW ? maxCellW / totalW : 1;
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(item.left + colIdx * colW + 2, item.y + ri * item.rowHeight + 1, colW - 4, item.rowHeight - 2);
+          ctx.clip();
+
+          let cursorX = isRtlCell
+            ? item.left + colIdx * colW + colW - 10
+            : cellLeft;
+
+          for (const tk of tokens) {
+            if (tk.text === '\n') continue;
+            const drawSize = (tk.code ? cellSize * 0.78 : cellSize) * fitScale;
+            const isBold = isHeader || Boolean(tk.bold);
+            const isArabicTok = containsArabic(tk.text);
+            const useGlyphSet = !tk.code && !isArabicTok && Boolean(face.glyphSet);
+            const tkW = tk.width * fitScale;
+            const drawX = isRtlCell ? cursorX - tkW : cursorX;
+
+            if (tk.highlight) {
+              ctx.save();
+              ctx.fillStyle = hexToRgba('#f2d65c', 0.36);
+              ctx.fillRect(drawX - 2, cy - drawSize * 0.85, tkW + 4, drawSize * 1.12);
+              ctx.restore();
+            }
+
+            ctx.font = getFontString(face, drawSize, isBold, tk.italic, tk.code);
+            ctx.fillStyle = hexToRgba(ink, isHeader ? 0.96 : 0.88);
+            ctx.direction = isArabicTok ? 'rtl' : 'ltr';
+            ctx.textAlign = 'left';
+            if (useGlyphSet && face.glyphSet) {
+              drawGlyphWord(
+                ctx,
+                tk.text,
+                drawX,
+                cy,
+                drawSize,
+                manuscript.typography.letterSpacing * fitScale,
+                ink,
+                isHeader ? 0.96 : 0.88,
+                isBold,
+                face.glyphSet,
+                rng,
+                0
+              );
+            } else {
+              ctx.fillText(tk.text, drawX, cy);
+            }
+
+            if (tk.underline) {
+              ctx.save();
+              ctx.strokeStyle = hexToRgba(ink, 0.72);
+              ctx.lineWidth = 1.2;
+              drawWobblyLine(ctx, drawX, cy + 3, drawX + tkW, cy + 3, rng, 0.9);
+              ctx.restore();
+            }
+            if (tk.strike) {
+              ctx.save();
+              ctx.strokeStyle = hexToRgba(ink, 0.72);
+              ctx.lineWidth = 1.3;
+              drawWobblyLine(ctx, drawX, cy - drawSize * 0.28, drawX + tkW, cy - drawSize * 0.28, rng, 0.9);
+              ctx.restore();
+            }
+
+            const step = tkW + (tk.spaceAfter ? spaceW * fitScale : 0);
+            cursorX = isRtlCell ? cursorX - step : cursorX + step;
+          }
+          ctx.restore();
         });
       };
 
@@ -670,7 +800,7 @@ export async function renderPageToCanvas(
     // Standard handwritten line
     const line = item.line;
     const isRtl = line.direction === 'rtl';
-    const indent = line.kind === 'blockquote' ? 26 : line.kind === 'list-item' ? 28 : 0;
+    const indent = (line.kind === 'blockquote' ? 26 : line.kind === 'list-item' ? 28 : 0) + (line.listIndent ?? 0) * 22;
     const isHeading = line.kind === 'heading';
     const scaleFactor =
       isHeading
@@ -1017,10 +1147,15 @@ export async function renderPageToCanvas(
 
     mainCtx.imageSmoothingEnabled = true;
     mainCtx.imageSmoothingQuality = 'high';
-    mainCtx.filter = `blur(${blurPx}px) contrast(${contrastVal}) brightness(${brightnessLift})`;
+    const canFilter = 'filter' in mainCtx;
+    if (canFilter) {
+      mainCtx.filter = `blur(${blurPx}px) contrast(${contrastVal}) brightness(${brightnessLift})`;
+    }
     mainCtx.globalAlpha = inkAlpha;
     mainCtx.drawImage(lowCanvas, 0, 0, W, H);
-    mainCtx.filter = 'none';
+    if (canFilter) {
+      mainCtx.filter = 'none';
+    }
     mainCtx.restore();
   }
 
