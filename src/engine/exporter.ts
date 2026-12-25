@@ -1,7 +1,21 @@
 import JSZip from 'jszip';
 import { PDFDocument } from 'pdf-lib';
-import type { HandwritingFace, Manuscript } from '../types/studio';
+import type { HandwritingFace, Manuscript, PaperLineGrid } from '../types/studio';
 import { paginateManuscript, renderPageToCanvas } from './handwritingEngine';
+import { detectRuledLinesFromImage } from './lineDetector';
+import { loadImageCached } from './paperRenderer';
+
+async function resolveCustomLineGrid(manuscript: Manuscript): Promise<PaperLineGrid | null | undefined> {
+  if (
+    manuscript.paper.category === 'mockup' &&
+    manuscript.paper.mockupKind === 'custom' &&
+    manuscript.paper.customPhotoDataUrl
+  ) {
+    const img = await loadImageCached(manuscript.paper.customPhotoDataUrl);
+    return img ? detectRuledLinesFromImage(img, manuscript.paper.customPhotoDataUrl) : null;
+  }
+  return undefined;
+}
 
 function triggerDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
@@ -38,7 +52,8 @@ export async function exportSinglePagePng(
   scale = 2
 ): Promise<void> {
   const measure = document.createElement('canvas').getContext('2d')!;
-  const pages = paginateManuscript(manuscript, face, measure);
+  const customGrid = await resolveCustomLineGrid(manuscript);
+  const pages = paginateManuscript(manuscript, face, measure, customGrid);
   const page = pages[Math.min(pageIndex, pages.length - 1)];
   const canvas = document.createElement('canvas');
   await renderPageToCanvas(canvas, page, manuscript, face, pages.length, scale);
@@ -53,7 +68,8 @@ export async function exportAllPagesZip(
   onProgress?: (current: number, total: number) => void
 ): Promise<void> {
   const measure = document.createElement('canvas').getContext('2d')!;
-  const pages = paginateManuscript(manuscript, face, measure);
+  const customGrid = await resolveCustomLineGrid(manuscript);
+  const pages = paginateManuscript(manuscript, face, measure, customGrid);
   const zip = new JSZip();
   const canvas = document.createElement('canvas');
 
@@ -75,7 +91,8 @@ export async function exportAllPagesPdf(
   onProgress?: (current: number, total: number) => void
 ): Promise<void> {
   const measure = document.createElement('canvas').getContext('2d')!;
-  const pages = paginateManuscript(manuscript, face, measure);
+  const customGrid = await resolveCustomLineGrid(manuscript);
+  const pages = paginateManuscript(manuscript, face, measure, customGrid);
   const pdfDoc = await PDFDocument.create();
   const canvas = document.createElement('canvas');
 

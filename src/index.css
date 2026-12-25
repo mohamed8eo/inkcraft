@@ -23,6 +23,17 @@
   box-sizing: border-box;
 }
 
+/* Warm stationery highlighter selection matching Inkcraft's palette */
+::selection {
+  background-color: rgba(236, 214, 109, 0.72);
+  color: var(--ink-text);
+}
+
+::-moz-selection {
+  background-color: rgba(236, 214, 109, 0.72);
+  color: var(--ink-text);
+}
+
 html,
 body,
 #root {
@@ -101,6 +112,17 @@ body,
     );
   background-position: 0 0, 0 12px;
   line-height: 32px;
+  caret-color: var(--accent-cobalt);
+}
+
+.ruled-editor::selection {
+  background-color: rgba(236, 214, 109, 0.82);
+  color: var(--ink-text);
+}
+
+.ruled-editor::-moz-selection {
+  background-color: rgba(236, 214, 109, 0.82);
+  color: var(--ink-text);
 }
 
 [dir='rtl'] .ruled-editor {

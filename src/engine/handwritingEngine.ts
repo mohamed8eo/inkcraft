@@ -1,5 +1,10 @@
 import { CANONICAL_PAGE_HEIGHT, CANONICAL_PAGE_WIDTH, MM_TO_PX, MOCKUP_PAPER_OPTIONS } from '../data/catalog';
-import type { HandwritingFace, Manuscript } from '../types/studio';
+import type { HandwritingFace, Manuscript, PaperLineGrid, RuledLineGuide } from '../types/studio';
+import {
+  evalRuledLineSlope,
+  evalRuledLineY,
+  getStaticPaperLineGrid,
+} from './lineDetector';
 import { parseMarkdownToBlocks, spansToPlainText, type DocBlock, type StyledSpan } from './markdownParser';
 import {
   applyPostPaperEffects,
@@ -40,7 +45,8 @@ export interface RenderedLine {
 export interface PageLayoutItem {
   type: 'line';
   line: RenderedLine;
-  y: number; // absolute y on canonical page
+  y: number; // absolute y on canonical page (mid-page reference for ruled lines)
+  ruledLine?: RuledLineGuide;
 }
 
 export interface PageHrItem {
@@ -77,6 +83,10 @@ export interface PaginatedPage {
   pageIndex: number;
   direction: 'ltr' | 'rtl';
   items: PageDrawable[];
+  /** Shared ruled-line geometry when lines are snapped to page rules */
+  lineGrid?: PaperLineGrid;
+  /** Effective body font size used for this layout (auto-fitted to line spacing when enabled) */
+  effectiveFontSize: number;
 }
 
 function getFontString(face: HandwritingFace, size: number, bold?: boolean, italic?: boolean, code?: boolean): string {
@@ -155,12 +165,36 @@ function wrapTokens(
 }
 
 /**
+ * Compute the natural body font size for a manuscript when sitting on a ruled line grid.
+ * When `autoSize` is enabled on photographed mockups, scales text proportionally to the
+ * measured physical line spacing so letters sit neatly inside each ruled band.
+ */
+function resolveEffectiveFontSize(
+  manuscript: Manuscript,
+  face: HandwritingFace,
+  lineGrid: PaperLineGrid | null
+): number {
+  const rawSize = manuscript.typography.fontSize;
+  if (!lineGrid || !manuscript.typography.autoSize || manuscript.paper.category !== 'mockup') {
+    return rawSize;
+  }
+  // Ratio of face's default visual height to its natural line spacing
+  const defaultBodyRatio = Math.min(1.08, Math.max(0.72, 1 / face.lineHeightFactor + 0.16));
+  const fitted = Math.round(lineGrid.avgSpacing * defaultBodyRatio);
+  // Keep readable floor/ceiling on canonical 840x1188 page
+  return Math.max(18, Math.min(38, fitted));
+}
+
+/**
  * Paginate the active Manuscript's Markdown AST into crisp canonical pages.
+ * When a ruled-line grid exists (built-in mockup, auto-detected custom photo, or flat ruled sheet),
+ * every text line snaps directly onto a discrete ruled line index so writing never drifts off rules.
  */
 export function paginateManuscript(
   manuscript: Manuscript,
   face: HandwritingFace,
-  measureCtx: CanvasRenderingContext2D
+  measureCtx: CanvasRenderingContext2D,
+  customLineGrid?: PaperLineGrid | null
 ): PaginatedPage[] {
   const blocks: DocBlock[] = parseMarkdownToBlocks(manuscript.content);
   const globalDir =
@@ -168,27 +202,96 @@ export function paginateManuscript(
       ? detectTextDirection(manuscript.content)
       : manuscript.direction;
 
-  const baseSize = manuscript.typography.fontSize;
-  const baseLineH = Math.max(24, baseSize * manuscript.typography.lineHeight);
+  const rawBaseSize = manuscript.typography.fontSize;
+  const rawBaseLineH = Math.max(24, rawBaseSize * manuscript.typography.lineHeight);
+  const firstBox = getMarginBoxPx(manuscript.margins, 0, manuscript.paper);
+  const lineGrid =
+    customLineGrid !== undefined
+      ? customLineGrid
+      : getStaticPaperLineGrid(manuscript.paper, rawBaseLineH, firstBox.top + rawBaseLineH * 0.85);
+
+  const baseSize = resolveEffectiveFontSize(manuscript, face, lineGrid);
+  const baseLineH = lineGrid ? lineGrid.avgSpacing : rawBaseLineH;
   const paraGap = Math.max(0, manuscript.typography.paragraphSpacing);
 
   const pages: PaginatedPage[] = [];
   let pageIndex = 0;
   let currentItems: PageDrawable[] = [];
   let box = getMarginBoxPx(manuscript.margins, pageIndex, manuscript.paper);
-  // Start cleanly inside top paper margin so heading ascenders are never clipped
-  let y = box.top + baseLineH * 1.15;
+
+  const findStartGridIdx = (pageBox: { top: number; bottom: number }): number => {
+    if (!lineGrid) return 0;
+    const minTopY = pageBox.top + baseSize * 0.35;
+    const idx = lineGrid.lines.findIndex((ln) => ln.yMid >= minTopY);
+    return idx >= 0 ? idx : 0;
+  };
+
+  const findLastGridIdx = (pageBox: { bottom: number }): number => {
+    if (!lineGrid) return 0;
+    const maxBottomY = CANONICAL_PAGE_HEIGHT - pageBox.bottom - baseSize * 0.2;
+    let last = lineGrid.lines.length - 1;
+    while (last > 0 && lineGrid.lines[last].yMid > maxBottomY) {
+      last--;
+    }
+    return last;
+  };
+
+  let gridIdx = findStartGridIdx(box);
+  let lastGridIdx = findLastGridIdx(box);
+  // Start cleanly inside top paper margin when using free-flow (unruled) paper
+  let y = lineGrid
+    ? lineGrid.lines[gridIdx].yMid + lineGrid.baselineOffsetPx
+    : box.top + baseLineH * 1.15;
+
+  const syncYFromGrid = () => {
+    if (lineGrid && gridIdx >= 0 && gridIdx < lineGrid.lines.length) {
+      y = lineGrid.lines[gridIdx].yMid + lineGrid.baselineOffsetPx;
+    }
+  };
+
+  const advanceToY = (targetY: number) => {
+    if (!lineGrid) {
+      y = targetY;
+      return;
+    }
+    while (gridIdx < lineGrid.lines.length && lineGrid.lines[gridIdx].yMid + lineGrid.baselineOffsetPx < targetY) {
+      gridIdx++;
+    }
+    syncYFromGrid();
+  };
 
   const flushPage = () => {
-    pages.push({ pageIndex, direction: globalDir, items: currentItems });
+    pages.push({
+      pageIndex,
+      direction: globalDir,
+      items: currentItems,
+      lineGrid: lineGrid ?? undefined,
+      effectiveFontSize: baseSize,
+    });
     pageIndex++;
     currentItems = [];
     box = getMarginBoxPx(manuscript.margins, pageIndex, manuscript.paper);
-    y = box.top + baseLineH * 1.15;
+    gridIdx = findStartGridIdx(box);
+    lastGridIdx = findLastGridIdx(box);
+    y = lineGrid
+      ? lineGrid.lines[gridIdx].yMid + lineGrid.baselineOffsetPx
+      : box.top + baseLineH * 1.15;
   };
 
   const ensureSpace = (needed: number) => {
+    if (lineGrid) {
+      if (gridIdx > lastGridIdx && currentItems.length > 0) {
+        flushPage();
+      }
+      return;
+    }
     if (y + needed > CANONICAL_PAGE_HEIGHT - box.bottom && currentItems.length > 0) {
+      flushPage();
+    }
+  };
+
+  const ensureVerticalSpace = (heightPx: number) => {
+    if (y + heightPx > CANONICAL_PAGE_HEIGHT - box.bottom && currentItems.length > 0) {
       flushPage();
     }
   };
@@ -206,38 +309,45 @@ export function paginateManuscript(
     }
 
     if (block.kind === 'hr') {
-      ensureSpace(baseLineH * 0.8);
+      ensureVerticalSpace(baseLineH * 0.8);
       currentItems.push({ type: 'hr', y: y - baseLineH * 0.2, left: box.left, width: box.width });
-      y += baseLineH * 0.85 + paraGap * 0.5;
+      if (lineGrid) {
+        gridIdx += 1;
+        syncYFromGrid();
+      } else {
+        y += baseLineH * 0.85 + paraGap * 0.5;
+      }
       continue;
     }
 
     if (block.kind === 'code') {
-      const codeSize = Math.max(13, baseSize * 0.62);
+      const codeSize = Math.max(12, baseSize * 0.62);
       const codeLineH = codeSize * 1.5;
       const rawLines = block.text.split('\n');
       const boxH = rawLines.length * codeLineH + 24;
-      ensureSpace(boxH);
+      ensureVerticalSpace(boxH);
+      const startY = y - baseLineH * 0.55;
       currentItems.push({
         type: 'code-box',
-        y: y - baseLineH * 0.55,
+        y: startY,
         left: box.left,
         width: box.width,
         height: boxH,
         lines: rawLines,
         lineHeight: codeLineH,
       });
-      y += boxH + paraGap;
+      advanceToY(startY + boxH + (lineGrid ? baseLineH * 0.35 : paraGap));
       continue;
     }
 
     if (block.kind === 'table') {
-      const rowH = Math.max(30, baseLineH * 0.92);
+      const rowH = Math.max(26, baseLineH * (lineGrid ? 1 : 0.92));
       const totalH = (block.rows.length + 1) * rowH + 12;
-      ensureSpace(totalH);
+      ensureVerticalSpace(totalH);
+      const startY = y - baseLineH * 0.55;
       currentItems.push({
         type: 'table',
-        y: y - baseLineH * 0.55,
+        y: startY,
         left: box.left,
         width: box.width,
         headers: block.headers,
@@ -245,7 +355,7 @@ export function paginateManuscript(
         rowHeight: rowH,
         direction: globalDir,
       });
-      y += totalH + paraGap * 1.1;
+      advanceToY(startY + totalH + (lineGrid ? baseLineH * 0.45 : paraGap * 1.1));
       continue;
     }
 
@@ -257,13 +367,23 @@ export function paginateManuscript(
     const scaleFactor =
       isHeading
         ? block.level === 1
-          ? 1.32
+          ? lineGrid
+            ? 1.18
+            : 1.32
           : block.level === 2
-            ? 1.16
-            : 1.06
+            ? lineGrid
+              ? 1.1
+              : 1.16
+            : lineGrid
+              ? 1.04
+              : 1.06
         : 1;
     const size = baseSize * scaleFactor;
-    const lineH = isHeading ? baseLineH * (block.level === 1 ? 1.25 : 1.12) : baseLineH;
+    const lineH = lineGrid
+      ? baseLineH
+      : isHeading
+        ? baseLineH * (block.level === 1 ? 1.25 : 1.12)
+        : baseLineH;
     const blockDir = containsArabic(spansToPlainText(block.spans)) ? 'rtl' : globalDir;
 
     const indent = isQuote ? 26 : isList ? 28 : 0;
@@ -285,18 +405,21 @@ export function paginateManuscript(
     );
     const wrapped = wrapTokens(tokens, maxW, worstCaseSpaceW);
 
-    if (isHeading && currentItems.length > 0) {
+    if (isHeading && currentItems.length > 0 && !lineGrid) {
       y += paraGap * 0.6;
     }
 
     wrapped.forEach((lineWords, li) => {
       // Reserve full descender + baseline jitter clearance so bottom lines never cross the paper edge
       ensureSpace(size * 0.55 + r.baselineJitter * 6);
+      const ruledLine = lineGrid ? lineGrid.lines[Math.min(gridIdx, lineGrid.lines.length - 1)] : undefined;
+      const lineY = ruledLine ? ruledLine.yMid + (lineGrid?.baselineOffsetPx ?? 0) : y;
       currentItems.push({
         type: 'line',
-        y,
+        y: lineY,
+        ruledLine,
         line: {
-          yOffset: y,
+          yOffset: lineY,
           lineHeight: lineH,
           kind: block.kind,
           headingLevel: isHeading ? block.level : undefined,
@@ -315,14 +438,34 @@ export function paginateManuscript(
           isLastLineOfBlock: li === wrapped.length - 1,
         },
       });
-      y += lineH;
+      if (lineGrid) {
+        gridIdx++;
+        syncYFromGrid();
+      } else {
+        y += lineH;
+      }
     });
 
-    y += isList ? paraGap * 0.35 : paraGap;
+    if (lineGrid) {
+      // Keep paragraphs snapped to whole ruled lines (skip 1 blank line only when spacing is generous)
+      const skipBlankLine = !isList && paraGap >= 14 && (isHeading || gridIdx < lastGridIdx);
+      if (skipBlankLine) {
+        gridIdx++;
+        syncYFromGrid();
+      }
+    } else {
+      y += isList ? paraGap * 0.35 : paraGap;
+    }
   }
 
   if (currentItems.length > 0 || pages.length === 0) {
-    pages.push({ pageIndex, direction: globalDir, items: currentItems });
+    pages.push({
+      pageIndex,
+      direction: globalDir,
+      items: currentItems,
+      lineGrid: lineGrid ?? undefined,
+      effectiveFontSize: baseSize,
+    });
   }
 
   return pages;
@@ -362,12 +505,14 @@ export async function renderPageToCanvas(
   canvas.width = Math.round(W * scale);
   canvas.height = Math.round(H * scale);
 
-  const ctx = canvas.getContext('2d')!;
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  const mainCtx = canvas.getContext('2d')!;
+  mainCtx.setTransform(scale, 0, 0, scale, 0, 0);
 
   const box = getMarginBoxPx(manuscript.margins, page.pageIndex, manuscript.paper);
-  const baseSize = manuscript.typography.fontSize;
-  const baseLineH = Math.max(24, baseSize * manuscript.typography.lineHeight);
+  const baseSize = page.effectiveFontSize || manuscript.typography.fontSize;
+  const rawBaseLineH = Math.max(24, manuscript.typography.fontSize * manuscript.typography.lineHeight);
+  const lineGrid = page.lineGrid;
+  const baseLineH = lineGrid ? lineGrid.avgSpacing : rawBaseLineH;
   const mockupUrl = getMockupImageUrl(manuscript.paper);
   const handOverlayUrl = getMockupHandOverlayUrl(manuscript.paper);
   const flipX = shouldFlipMockupHorizontally(manuscript.paper, page.pageIndex);
@@ -377,10 +522,23 @@ export async function renderPageToCanvas(
   ]);
 
   // 1. Paper background (alternates Right → Left → Right → Left like a real open notebook!)
-  drawPaperBackground(ctx, manuscript.paper, baseLineH, box.top + baseLineH * 0.85, page.direction, mockupImg, flipX);
+  drawPaperBackground(mainCtx, manuscript.paper, rawBaseLineH, box.top + rawBaseLineH * 0.85, page.direction, mockupImg, flipX);
 
   // Use multiply blending on photographed notebook mockups so ink absorbs naturally into paper grain & lighting
   const useMultiplyInk = manuscript.paper.category === 'mockup';
+
+  // Render ink to a dedicated offscreen canvas for photographed mockups so we can apply
+  // subtle camera-lens softness and ink grain matching the photo's real optical quality
+  // (preventing crisp vector text from looking pasted on top of a softer photograph).
+  let inkCanvas: HTMLCanvasElement | null = null;
+  let ctx: CanvasRenderingContext2D = mainCtx;
+  if (useMultiplyInk) {
+    inkCanvas = document.createElement('canvas');
+    inkCanvas.width = canvas.width;
+    inkCanvas.height = canvas.height;
+    ctx = inkCanvas.getContext('2d')!;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  }
 
   // Deterministic RNG unique to this manuscript seed + page index
   const rng = createSeededRng((manuscript.seed ^ hashString(`page_${page.pageIndex}`)) >>> 0);
@@ -389,24 +547,18 @@ export async function renderPageToCanvas(
 
   ctx.textBaseline = 'alphabetic';
   ctx.save();
-  if (useMultiplyInk) {
-    ctx.globalCompositeOperation = 'multiply';
-    // Clip ink strictly to the measured physical paper rectangle so writing never spills onto the desk/fabric
-    const mockupOpt = MOCKUP_PAPER_OPTIONS.find((m) => m.id === manuscript.paper.mockupKind);
-    if (mockupOpt?.paperBoundsMm) {
-      const pb = mockupOpt.paperBoundsMm;
-      const pbLeft = flipX ? pb.right : pb.left;
-      const pbRight = flipX ? pb.left : pb.right;
-      ctx.beginPath();
-      ctx.rect(
-        pbLeft * MM_TO_PX,
-        pb.top * MM_TO_PX,
-        CANONICAL_PAGE_WIDTH - (pbLeft + pbRight) * MM_TO_PX,
-        CANONICAL_PAGE_HEIGHT - (pb.top + pb.bottom) * MM_TO_PX
-      );
-      ctx.clip();
-    }
-  }
+
+  // Helper to resolve curved Y & local angle along the printed ruled line at any canonical X
+  const getPointOnLine = (
+    ruledLine: RuledLineGuide | undefined,
+    fallbackY: number,
+    x: number
+  ): { y: number; angle: number } => {
+    if (!lineGrid || !ruledLine) return { y: fallbackY, angle: 0 };
+    const ly = evalRuledLineY(lineGrid, ruledLine, x, flipX) + lineGrid.baselineOffsetPx;
+    const slope = evalRuledLineSlope(lineGrid, ruledLine, x, flipX);
+    return { y: ly, angle: Math.atan(slope) };
+  };
 
   // 2. Draw paginated items
   for (const item of page.items) {
@@ -496,15 +648,23 @@ export async function renderPageToCanvas(
     const scaleFactor =
       isHeading
         ? line.headingLevel === 1
-          ? 1.32
+          ? lineGrid
+            ? 1.18
+            : 1.32
           : line.headingLevel === 2
-            ? 1.16
-            : 1.06
+            ? lineGrid
+              ? 1.1
+              : 1.16
+            : lineGrid
+              ? 1.04
+              : 1.06
         : 1;
     const fontSize = baseSize * scaleFactor;
 
-    // Line-level gentle baseline drift
-    const lineDrift = (rng() - 0.5) * r.baselineJitter * 2.4;
+    // Tight line-level baseline drift when snapped to printed rules so ink hugs the line like real writing
+    const lineDrift = lineGrid
+      ? (rng() - 0.5) * r.baselineJitter * 1.1
+      : (rng() - 0.5) * r.baselineJitter * 2.4;
 
     // Blockquote hand-drawn vertical bar
     if (line.kind === 'blockquote') {
@@ -512,9 +672,10 @@ export async function renderPageToCanvas(
       ctx.strokeStyle = hexToRgba(ink, 0.55);
       ctx.lineWidth = 3;
       const bx = isRtl ? CANONICAL_PAGE_WIDTH - box.right - 8 : box.left + 8;
+      const bPt = getPointOnLine(item.ruledLine, item.y, bx);
       ctx.beginPath();
-      ctx.moveTo(bx + (rng() - 0.5) * 1.2, item.y - fontSize * 0.85);
-      ctx.lineTo(bx + (rng() - 0.5) * 1.2, item.y + fontSize * 0.25);
+      ctx.moveTo(bx + (rng() - 0.5) * 1.2, bPt.y - fontSize * 0.85);
+      ctx.lineTo(bx + (rng() - 0.5) * 1.2, bPt.y + fontSize * 0.25);
       ctx.stroke();
       ctx.restore();
     }
@@ -523,10 +684,11 @@ export async function renderPageToCanvas(
     if (line.kind === 'list-item' && line.isFirstLineOfBlock) {
       ctx.save();
       const bx = isRtl ? CANONICAL_PAGE_WIDTH - box.right - 16 : box.left + 6;
+      const bPt = getPointOnLine(item.ruledLine, item.y, bx);
       if (line.checked !== undefined) {
         // Hand-drawn checkbox
         const sz = Math.min(18, fontSize * 0.56);
-        const topY = item.y - sz * 0.85;
+        const topY = bPt.y - sz * 0.85;
         ctx.strokeStyle = hexToRgba(ink, 0.82);
         ctx.lineWidth = 1.7;
         ctx.beginPath();
@@ -550,12 +712,12 @@ export async function renderPageToCanvas(
         ctx.fillStyle = hexToRgba(ink, 0.9);
         ctx.direction = line.direction;
         ctx.textAlign = isRtl ? 'right' : 'left';
-        ctx.fillText(line.bulletPrefix, bx + (isRtl ? 10 : 0), item.y + lineDrift);
+        ctx.fillText(line.bulletPrefix, bx + (isRtl ? 10 : 0), bPt.y + lineDrift);
       }
       ctx.restore();
     }
 
-    // Draw words with deterministic realism micro-jitter
+    // Draw words with deterministic realism micro-jitter anchored to the page's exact ruled line
     ctx.font = getFontString(face, fontSize, isHeading);
     const spaceWidth = Math.max(5, ctx.measureText(' ').width + manuscript.typography.wordSpacing);
 
@@ -569,10 +731,13 @@ export async function renderPageToCanvas(
     for (let wi = 0; wi < line.words.length; wi++) {
       const w = line.words[wi];
       const wSize = (w.code ? fontSize * 0.78 : fontSize) * (1 + (rng() - 0.5) * r.scaleJitter * 0.09);
-      const yJitter = lineDrift + (rng() - 0.5) * r.baselineJitter * 4.4;
-      const angle = (rng() - 0.5) * r.slantJitter * 0.036;
+      const yJitter = lineDrift + (rng() - 0.5) * r.baselineJitter * (lineGrid ? 2.0 : 4.4);
+      const angle = (rng() - 0.5) * r.slantJitter * (lineGrid ? 0.024 : 0.036);
       const gapJitter = (rng() - 0.5) * r.spacingJitter * 5.2;
-      const alpha = Math.max(0.62, Math.min(1, 0.92 - rng() * r.opacityJitter * 0.24));
+      const alpha = Math.max(
+        0.58,
+        Math.min(useMultiplyInk ? 0.88 : 1, (useMultiplyInk ? 0.82 : 0.92) - rng() * r.opacityJitter * 0.22)
+      );
 
       // Occasional handwritten crossed-out correction
       const shouldCorrect =
@@ -589,8 +754,9 @@ export async function renderPageToCanvas(
         ctx.font = getFontString(face, wSize, w.bold, w.italic);
         const tw = ctx.measureText(typo).width;
         const tx = isRtl ? cursorX - tw / 2 : cursorX + tw / 2;
-        ctx.translate(tx, item.y + yJitter);
-        ctx.rotate(angle);
+        const tPt = getPointOnLine(item.ruledLine, item.y, tx);
+        ctx.translate(tx, tPt.y + yJitter);
+        ctx.rotate(tPt.angle + angle);
         ctx.fillStyle = hexToRgba(ink, alpha * 0.75);
         ctx.direction = line.direction;
         ctx.textAlign = 'center';
@@ -607,36 +773,37 @@ export async function renderPageToCanvas(
         cursorX += isRtl ? -adv : adv;
       }
 
-      // Draw actual word
+      // Draw actual word along the exact curved ruled line at centerX
       ctx.save();
       ctx.font = getFontString(face, wSize, isHeading || w.bold, w.italic, w.code);
       const drawW = w.width;
       const centerX = isRtl ? cursorX - drawW / 2 : cursorX + drawW / 2;
+      const wPt = getPointOnLine(item.ruledLine, item.y, centerX);
 
       // Marker highlight (==text==)
       if (w.highlight) {
         ctx.fillStyle = 'rgba(236, 214, 109, 0.52)';
         const hx = isRtl ? cursorX - drawW - 3 : cursorX - 3;
-        ctx.fillRect(hx, item.y - wSize * 0.78 + yJitter, drawW + 6, wSize * 0.98);
+        ctx.fillRect(hx, wPt.y - wSize * 0.78 + yJitter, drawW + 6, wSize * 0.98);
       }
 
       // Inline code pill
       if (w.code) {
         ctx.fillStyle = hexToRgba('#2b3340', 0.08);
         const cx = isRtl ? cursorX - drawW - 2 : cursorX - 2;
-        ctx.fillRect(cx, item.y - wSize * 0.8 + yJitter, drawW + 4, wSize * 1.05);
+        ctx.fillRect(cx, wPt.y - wSize * 0.8 + yJitter, drawW + 4, wSize * 1.05);
       }
 
-      ctx.translate(centerX, item.y + yJitter);
-      ctx.rotate(angle);
-      ctx.fillStyle = hexToRgba(ink, w.bold || isHeading ? Math.min(1, alpha + 0.06) : alpha);
+      ctx.translate(centerX, wPt.y + yJitter);
+      ctx.rotate(wPt.angle + angle);
+      ctx.fillStyle = hexToRgba(ink, w.bold || isHeading ? Math.min(useMultiplyInk ? 0.93 : 1, alpha + 0.06) : alpha);
       ctx.direction = line.direction;
       ctx.textAlign = 'center';
 
-      // Subtle ballpoint ink bleed micro-halo when paper grain is active
-      if (r.paperGrain && !w.code) {
-        ctx.shadowColor = hexToRgba(ink, 0.22);
-        ctx.shadowBlur = 0.55;
+      // Subtle ballpoint ink bleed micro-halo when paper grain is active or on photographed mockups
+      if ((r.paperGrain || useMultiplyInk) && !w.code) {
+        ctx.shadowColor = hexToRgba(ink, useMultiplyInk ? 0.34 : 0.22);
+        ctx.shadowBlur = useMultiplyInk ? 0.85 : 0.55;
       }
 
       // Per-character baseline micro-jitter for Latin words (keeps Arabic HarfBuzz cursive joining 100% intact!)
@@ -647,7 +814,7 @@ export async function renderPageToCanvas(
         for (let ci = 0; ci < w.text.length; ci++) {
           const ch = w.text[ci];
           const cw = ctx.measureText(ch).width;
-          const cyOff = (rng() - 0.5) * r.baselineJitter * 2.1;
+          const cyOff = (rng() - 0.5) * r.baselineJitter * (lineGrid ? 1.2 : 2.1);
           ctx.fillText(ch, charX, cyOff);
           if (w.bold || isHeading) {
             ctx.fillText(ch, charX + 0.45, cyOff + 0.15);
@@ -688,14 +855,16 @@ export async function renderPageToCanvas(
       lineEndX = cursorX;
     }
 
-    // Hand-drawn heading squiggle underline
+    // Hand-drawn heading squiggle underline following the page line's tilt/curve
     if (isHeading && line.isLastLineOfBlock) {
       ctx.save();
       ctx.strokeStyle = hexToRgba(ink, 0.62);
       ctx.lineWidth = line.headingLevel === 1 ? 2.2 : 1.5;
       const sx = Math.min(lineStartX, lineEndX);
       const ex = Math.max(lineStartX, lineEndX);
-      drawWobblyLine(ctx, sx, item.y + 7, ex, item.y + 7, rng, 2.2);
+      const sPt = getPointOnLine(item.ruledLine, item.y, sx);
+      const ePt = getPointOnLine(item.ruledLine, item.y, ex);
+      drawWobblyLine(ctx, sx, sPt.y + 5, ex, ePt.y + 5, rng, 1.8);
       ctx.restore();
     }
   }
@@ -713,17 +882,56 @@ export async function renderPageToCanvas(
 
   ctx.restore();
 
-  // 4. Composite human fingers/thumb physically ABOVE the handwriting ink (real occlusion!)
-  if (handOverlayImg) {
-    ctx.save();
-    if (flipX) {
-      ctx.translate(W, 0);
-      ctx.scale(-1, 1);
+  // 4. Composite offscreen ink layer onto photographed mockup with optical camera-match softness
+  //    so ink and photograph share identical sharpness/resolution (never crisp vector over soft photo).
+  if (inkCanvas) {
+    mainCtx.save();
+    mainCtx.globalCompositeOperation = 'multiply';
+    const mockupOpt = MOCKUP_PAPER_OPTIONS.find((m) => m.id === manuscript.paper.mockupKind);
+    if (mockupOpt?.paperBoundsMm) {
+      const pb = mockupOpt.paperBoundsMm;
+      const pbLeft = flipX ? pb.right : pb.left;
+      const pbRight = flipX ? pb.left : pb.right;
+      mainCtx.beginPath();
+      mainCtx.rect(
+        pbLeft * MM_TO_PX,
+        pb.top * MM_TO_PX,
+        CANONICAL_PAGE_WIDTH - (pbLeft + pbRight) * MM_TO_PX,
+        CANONICAL_PAGE_HEIGHT - (pb.top + pb.bottom) * MM_TO_PX
+      );
+      mainCtx.clip();
     }
-    ctx.drawImage(handOverlayImg, 0, 0, W, H);
-    ctx.restore();
+
+    // Downscale->upscale pass softly matches the photograph's natural JPEG/sensor resolution
+    const photoScale = 0.78;
+    const lowCanvas = document.createElement('canvas');
+    lowCanvas.width = Math.max(1, Math.round(W * scale * photoScale));
+    lowCanvas.height = Math.max(1, Math.round(H * scale * photoScale));
+    const lowCtx = lowCanvas.getContext('2d')!;
+    lowCtx.imageSmoothingEnabled = true;
+    lowCtx.imageSmoothingQuality = 'high';
+    lowCtx.drawImage(inkCanvas, 0, 0, lowCanvas.width, lowCanvas.height);
+
+    mainCtx.imageSmoothingEnabled = true;
+    mainCtx.imageSmoothingQuality = 'high';
+    mainCtx.filter = `blur(${(0.45 * scale).toFixed(2)}px) contrast(0.94)`;
+    mainCtx.globalAlpha = 0.92;
+    mainCtx.drawImage(lowCanvas, 0, 0, W, H);
+    mainCtx.filter = 'none';
+    mainCtx.restore();
   }
 
-  // 5. Optional page grain / shading / camera softness
-  applyPostPaperEffects(ctx, r);
+  // 5. Composite human fingers/thumb physically ABOVE the handwriting ink (real occlusion!)
+  if (handOverlayImg) {
+    mainCtx.save();
+    if (flipX) {
+      mainCtx.translate(W, 0);
+      mainCtx.scale(-1, 1);
+    }
+    mainCtx.drawImage(handOverlayImg, 0, 0, W, H);
+    mainCtx.restore();
+  }
+
+  // 6. Optional page grain / shading / camera softness (unifies photo + ink texture together)
+  applyPostPaperEffects(mainCtx, r);
 }

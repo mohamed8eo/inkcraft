@@ -15,6 +15,7 @@ export const CANONICAL_PAGE_HEIGHT = 1188; // A4 ratio (~1 : 1.4142)
 export const MM_TO_PX = CANONICAL_PAGE_WIDTH / 210; // 4 px/mm
 
 export const HANDWRITING_FACES: HandwritingFace[] = [
+  // Top 3 most realistic English handwriting faces (starred by default; Caveat is default)
   {
     id: 'caveat',
     name: 'Caveat',
@@ -26,16 +27,6 @@ export const HANDWRITING_FACES: HandwritingFace[] = [
     lineHeightFactor: 1.24,
   },
   {
-    id: 'reenie-beanie',
-    name: 'Reenie Beanie',
-    family: "'Reenie Beanie', cursive",
-    script: 'latin',
-    sampleText: '1. Define data',
-    realism: 5,
-    defaultSize: 38,
-    lineHeightFactor: 1.15,
-  },
-  {
     id: 'kalam',
     name: 'Kalam',
     family: "'Kalam', cursive",
@@ -45,6 +36,48 @@ export const HANDWRITING_FACES: HandwritingFace[] = [
     defaultSize: 27,
     lineHeightFactor: 1.38,
   },
+  {
+    id: 'reenie-beanie',
+    name: 'Reenie Beanie',
+    family: "'Reenie Beanie', cursive",
+    script: 'latin',
+    sampleText: '1. Define data',
+    realism: 5,
+    defaultSize: 38,
+    lineHeightFactor: 1.15,
+  },
+  // Top 3 most realistic Arabic handwriting faces (starred by default; Aref Ruqaa is Arabic default)
+  {
+    id: 'aref-ruqaa',
+    name: 'Aref Ruqaa',
+    family: "'Aref Ruqaa', serif",
+    script: 'arabic',
+    sampleText: 'ملاحظاتي اليومية',
+    realism: 5,
+    defaultSize: 31,
+    lineHeightFactor: 1.55,
+  },
+  {
+    id: 'playpen-sans-arabic',
+    name: 'Playpen Arabic',
+    family: "'Playpen Sans Arabic', cursive",
+    script: 'both',
+    sampleText: 'ملاحظات مرتّبة',
+    realism: 5,
+    defaultSize: 25,
+    lineHeightFactor: 1.52,
+  },
+  {
+    id: 'gulzar',
+    name: 'Gulzar',
+    family: "'Gulzar', serif",
+    script: 'arabic',
+    sampleText: 'خط عربي أنيق',
+    realism: 5,
+    defaultSize: 28,
+    lineHeightFactor: 1.9,
+  },
+  // Additional Latin faces
   {
     id: 'nothing-you-could-do',
     name: 'Nothing You Could Do',
@@ -125,27 +158,7 @@ export const HANDWRITING_FACES: HandwritingFace[] = [
     defaultSize: 23,
     lineHeightFactor: 1.55,
   },
-  // Arabic faces
-  {
-    id: 'aref-ruqaa',
-    name: 'Aref Ruqaa',
-    family: "'Aref Ruqaa', serif",
-    script: 'arabic',
-    sampleText: 'ملاحظاتي اليومية',
-    realism: 5,
-    defaultSize: 31,
-    lineHeightFactor: 1.55,
-  },
-  {
-    id: 'playpen-sans-arabic',
-    name: 'Playpen Arabic',
-    family: "'Playpen Sans Arabic', cursive",
-    script: 'both',
-    sampleText: 'ملاحظات مرتّبة',
-    realism: 5,
-    defaultSize: 25,
-    lineHeightFactor: 1.52,
-  },
+  // Additional Arabic faces
   {
     id: 'marhey',
     name: 'Marhey',
@@ -155,16 +168,6 @@ export const HANDWRITING_FACES: HandwritingFace[] = [
     realism: 4,
     defaultSize: 26,
     lineHeightFactor: 1.48,
-  },
-  {
-    id: 'gulzar',
-    name: 'Gulzar',
-    family: "'Gulzar', serif",
-    script: 'arabic',
-    sampleText: 'خط عربي أنيق',
-    realism: 5,
-    defaultSize: 28,
-    lineHeightFactor: 1.9,
   },
   {
     id: 'amiri',

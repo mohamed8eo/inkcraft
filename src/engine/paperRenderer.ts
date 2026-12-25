@@ -1,5 +1,6 @@
 import { CANONICAL_PAGE_HEIGHT, CANONICAL_PAGE_WIDTH, MM_TO_PX, MOCKUP_PAPER_OPTIONS } from '../data/catalog';
 import type { PaperConfig, RealismProfile } from '../types/studio';
+import { getFlatPaperLineGrid } from './lineDetector';
 import { createSeededRng } from './prng';
 
 const imageCache = new Map<string, HTMLImageElement>();
@@ -182,18 +183,15 @@ export function drawPaperBackground(
   ctx.fillStyle = paper.paperTint || '#fcfbf7';
   ctx.fillRect(0, 0, W, H);
 
-  const spacing =
-    paper.flatKind === 'wide-ruled'
-      ? Math.max(38, lineHeightPx)
-      : paper.flatKind === 'college-ruled'
-        ? Math.max(28, lineHeightPx * 0.9)
-        : Math.max(32, lineHeightPx);
+  const flatGrid = getFlatPaperLineGrid(paper, lineHeightPx, topOffsetPx);
 
   switch (paper.flatKind) {
     case 'ruled':
     case 'college-ruled':
     case 'wide-ruled':
-      drawRuledLines(ctx, topOffsetPx, spacing, paper.lineColor, paper.marginLineColor, direction, true);
+      if (flatGrid) {
+        drawRuledLinesFromGrid(ctx, flatGrid.lines.map((l) => l.yMid), paper.lineColor, paper.marginLineColor, direction, true);
+      }
       break;
     case 'exam':
       // Double header bar + ruled body + vertical margin
@@ -204,7 +202,9 @@ export function drawPaperBackground(
       ctx.moveTo(36, 76);
       ctx.lineTo(W - 36, 76);
       ctx.stroke();
-      drawRuledLines(ctx, Math.max(96, topOffsetPx), Math.max(32, lineHeightPx), paper.lineColor, paper.marginLineColor, direction, true);
+      if (flatGrid) {
+        drawRuledLinesFromGrid(ctx, flatGrid.lines.map((l) => l.yMid), paper.lineColor, paper.marginLineColor, direction, true);
+      }
       break;
     case 'cornell': {
       // Cue column + summary bottom band
@@ -212,11 +212,13 @@ export function drawPaperBackground(
       const summaryY = H - 150;
       ctx.strokeStyle = paper.lineColor;
       ctx.lineWidth = 1;
-      for (let y = topOffsetPx; y < summaryY; y += spacing) {
-        ctx.beginPath();
-        ctx.moveTo(40, y);
-        ctx.lineTo(W - 40, y);
-        ctx.stroke();
+      if (flatGrid) {
+        for (const ln of flatGrid.lines) {
+          ctx.beginPath();
+          ctx.moveTo(40, ln.yMid);
+          ctx.lineTo(W - 40, ln.yMid);
+          ctx.stroke();
+        }
       }
       ctx.strokeStyle = paper.marginLineColor;
       ctx.lineWidth = 2;
@@ -261,6 +263,35 @@ export function drawPaperBackground(
     case 'blank':
     default:
       break;
+  }
+}
+
+function drawRuledLinesFromGrid(
+  ctx: CanvasRenderingContext2D,
+  ys: number[],
+  lineColor: string,
+  marginColor: string,
+  direction: 'ltr' | 'rtl',
+  showMargin: boolean
+): void {
+  const W = CANONICAL_PAGE_WIDTH;
+  const H = CANONICAL_PAGE_HEIGHT;
+  ctx.strokeStyle = lineColor;
+  ctx.lineWidth = 1.1;
+  for (const y of ys) {
+    ctx.beginPath();
+    ctx.moveTo(32, y);
+    ctx.lineTo(W - 32, y);
+    ctx.stroke();
+  }
+  if (showMargin) {
+    const mx = direction === 'rtl' ? W - 82 : 82;
+    ctx.strokeStyle = marginColor;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(mx, 28);
+    ctx.lineTo(mx, H - 28);
+    ctx.stroke();
   }
 }
 

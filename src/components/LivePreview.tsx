@@ -22,7 +22,9 @@ import {
   renderPageToCanvas,
   type PaginatedPage,
 } from '../engine/handwritingEngine';
-import { getMarginBoxPx } from '../engine/paperRenderer';
+import { getMarginBoxPx, loadImageCached } from '../engine/paperRenderer';
+import { detectRuledLinesFromImage } from '../engine/lineDetector';
+import type { PaperLineGrid } from '../types/studio';
 import { useStudioStore } from '../store/useStudioStore';
 
 export const LivePreview: React.FC = () => {
@@ -45,6 +47,7 @@ export const LivePreview: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [fontsVersion, setFontsVersion] = useState(0);
+  const [customLineGrid, setCustomLineGrid] = useState<PaperLineGrid | null>(null);
   const [downloadingOne, setDownloadingOne] = useState(false);
   const [flipTick, setFlipTick] = useState(0);
   const renderTokenRef = useRef(0);
@@ -65,11 +68,36 @@ export const LivePreview: React.FC = () => {
     };
   }, [face.family]);
 
+  // Auto-detect ruled lines once when a user uploads a custom notebook photo
+  useEffect(() => {
+    let activeEffect = true;
+    if (
+      active.paper.category === 'mockup' &&
+      active.paper.mockupKind === 'custom' &&
+      active.paper.customPhotoDataUrl
+    ) {
+      const url = active.paper.customPhotoDataUrl;
+      loadImageCached(url).then((img) => {
+        if (!activeEffect) return;
+        setCustomLineGrid(img ? detectRuledLinesFromImage(img, url) : null);
+      });
+    } else {
+      setCustomLineGrid(null);
+    }
+    return () => {
+      activeEffect = false;
+    };
+  }, [active.paper.category, active.paper.mockupKind, active.paper.customPhotoDataUrl]);
+
   // Compute pagination synchronously on debounced state
   const pages: PaginatedPage[] = useMemo(() => {
     const off = document.createElement('canvas');
     const ctx = off.getContext('2d')!;
-    return paginateManuscript(active, face, ctx);
+    const gridOverride =
+      active.paper.category === 'mockup' && active.paper.mockupKind === 'custom'
+        ? customLineGrid
+        : undefined;
+    return paginateManuscript(active, face, ctx, gridOverride);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     active.content,
@@ -80,6 +108,7 @@ export const LivePreview: React.FC = () => {
     active.realism,
     face,
     fontsVersion,
+    customLineGrid,
   ]);
 
   useEffect(() => {

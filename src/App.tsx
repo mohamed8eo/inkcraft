@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
-import { Download, Eye, PenLine, SlidersHorizontal } from 'lucide-react';
+import { Download, Eye, Loader2, PenLine, SlidersHorizontal } from 'lucide-react';
+import { AdBlockGuard } from './components/AdBlockGuard';
 import { InspectorPanel } from './components/InspectorPanel';
 import { LivePreview } from './components/LivePreview';
 import { MarkdownEditor } from './components/MarkdownEditor';
 import { AuthPromptModal, DocumentsDrawer, ExportModal } from './components/Modals';
+import { StudioContextMenu } from './components/StudioContextMenu';
 import { StudioHeader } from './components/StudioHeader';
 import { t } from './data/i18n';
 import { useSeoMeta } from './lib/seo';
@@ -120,6 +122,7 @@ const StudioWorkspace: React.FC = () => {
 export function App() {
   const hydrate = useStudioStore((s) => s.hydrate);
   const uiLanguage = useStudioStore((s) => s.uiLanguage);
+  const user = useStudioStore((s) => s.user);
   const setUser = useStudioStore((s) => s.setUser);
   const [authChecked, setAuthChecked] = useState(!supabase);
 
@@ -164,8 +167,22 @@ export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <BrowserRouter>
+        <StudioContextMenu />
         <Routes>
-          <Route path="/" element={<LandingPage />} />
+          <Route
+            path="/"
+            element={
+              user ? (
+                <Navigate to="/home" replace />
+              ) : !authChecked ? (
+                <div className="min-h-screen flex items-center justify-center">
+                  <Loader2 className="h-6 w-6 animate-spin text-[#1b2026]" />
+                </div>
+              ) : (
+                <LandingPage />
+              )
+            }
+          />
           <Route path="/home" element={<HomePage authChecked={authChecked} />} />
           <Route path="/studio" element={<StudioWorkspace />} />
           <Route path="/auth" element={<AuthPage />} />
@@ -174,6 +191,7 @@ export function App() {
           <Route path="/terms" element={<LegalPage kind="terms" />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        <AdBlockGuard />
       </BrowserRouter>
     </MotionConfig>
   );

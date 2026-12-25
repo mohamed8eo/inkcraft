@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  Check,
   ChevronDown,
   ChevronRight,
   ImagePlus,
@@ -8,6 +9,7 @@ import {
   RotateCcw,
   Search,
   Star,
+  Type,
   Upload,
 } from 'lucide-react';
 import {
@@ -20,6 +22,7 @@ import { t } from '../data/i18n';
 import { useStudioStore } from '../store/useStudioStore';
 import type { InspectorTab, ScriptFilter } from '../types/studio';
 import { AdSlot } from './AdSlot';
+import { DropOverlay } from './DropOverlay';
 
 const Toggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void }> = ({
   checked,
@@ -96,9 +99,13 @@ export const InspectorPanel: React.FC = () => {
   const [scriptFilter, setScriptFilter] = useState<ScriptFilter>('all');
   const [onlyFavs, setOnlyFavs] = useState(false);
   const [fineOpen, setFineOpen] = useState(false);
+  const [isDraggingAsset, setIsDraggingAsset] = useState(false);
+  const [dragAssetKind, setDragAssetKind] = useState<'image' | 'any'>('any');
+  const [dropStatus, setDropStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const fontInputRef = useRef<HTMLInputElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const dragCounterRef = useRef(0);
 
   const allFaces = getAllFaces();
   const activeFace = allFaces.find((f) => f.id === active.typography.faceId) ?? allFaces[0];
@@ -114,10 +121,16 @@ export const InspectorPanel: React.FC = () => {
     });
   }, [allFaces, faceSearch, scriptFilter, onlyFavs, favoriteFaceIds]);
 
-  const handleFontUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const isFontFile = (file: File) => /\.(ttf|otf|woff2?)$/i.test(file.name);
+  const isImageFile = (file: File) =>
+    file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(file.name);
+
+  const processFontFile = (file: File) => {
+    setDropStatus(null);
+    if (!user) {
+      openAuthPrompt(t(uiLanguage, 'authPromptUploadFont'));
+      return;
+    }
     const reader = new FileReader();
     reader.onload = async () => {
       const dataUrl = String(reader.result);
@@ -138,9 +151,37 @@ export const InspectorPanel: React.FC = () => {
           isCustom: true,
           dataUrl,
         });
+        setActiveTab('handwriting');
+        setDropStatus({ kind: 'ok', text: `${t(uiLanguage, 'dndFontLoaded')}: ${cleanName}` });
       } catch {
-        // Ignore invalid font files gracefully
+        setDropStatus({ kind: 'err', text: t(uiLanguage, 'dndFontInvalid') });
       }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleFontUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    processFontFile(file);
+  };
+
+  const processPhotoFile = (file: File) => {
+    setDropStatus(null);
+    if (!user) {
+      openAuthPrompt(t(uiLanguage, 'authPromptUploadPhoto'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      updatePaper({
+        category: 'mockup',
+        mockupKind: 'custom',
+        customPhotoDataUrl: String(reader.result),
+      });
+      setActiveTab('paper');
+      setDropStatus({ kind: 'ok', text: `${t(uiLanguage, 'dndPageLoaded')}: ${file.name}` });
     };
     reader.readAsDataURL(file);
   };
@@ -149,15 +190,57 @@ export const InspectorPanel: React.FC = () => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      updatePaper({
-        category: 'mockup',
-        mockupKind: 'custom',
-        customPhotoDataUrl: String(reader.result),
-      });
-    };
-    reader.readAsDataURL(file);
+    processPhotoFile(file);
+  };
+
+  const hasDraggedFiles = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer.types).includes('Files');
+
+  const detectDraggedAssetKind = (e: React.DragEvent): 'image' | 'any' => {
+    const items = Array.from(e.dataTransfer.items);
+    if (items.length > 0 && items.every((item) => item.type.startsWith('image/'))) {
+      return 'image';
+    }
+    return 'any';
+  };
+
+  const handleDragEnter = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragCounterRef.current += 1;
+    setDragAssetKind(detectDraggedAssetKind(e));
+    setIsDraggingAsset(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) {
+      setIsDraggingAsset(false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragCounterRef.current = 0;
+    setIsDraggingAsset(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    if (isFontFile(file)) {
+      processFontFile(file);
+    } else if (isImageFile(file)) {
+      processPhotoFile(file);
+    } else {
+      setDropStatus({ kind: 'err', text: t(uiLanguage, 'dndUnsupportedInspector') });
+    }
   };
 
   const tabTitles: Record<InspectorTab, string> = {
@@ -230,7 +313,36 @@ export const InspectorPanel: React.FC = () => {
   const sizePresets = [20, 24, 28, 32, 36, 42];
 
   return (
-    <aside className="studio-card flex h-full min-h-[480px] overflow-hidden">
+    <aside
+      className="studio-card relative flex h-full min-h-[480px] overflow-hidden"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      <DropOverlay
+        visible={isDraggingAsset}
+        uiLanguage={uiLanguage}
+        kicker={t(uiLanguage, 'dndInspectorKicker')}
+        title={
+          dragAssetKind === 'image'
+            ? t(uiLanguage, 'dndInspectorPageTitle')
+            : t(uiLanguage, 'dndInspectorTitle')
+        }
+        description={
+          dragAssetKind === 'image'
+            ? t(uiLanguage, 'dndInspectorPageDesc')
+            : `${t(uiLanguage, 'dndInspectorFontDesc')} ${t(uiLanguage, 'dndInspectorOr')} ${t(uiLanguage, 'dndInspectorPageDesc')}`
+        }
+        icons={
+          dragAssetKind === 'image'
+            ? [{ icon: <ImagePlus className="h-5 w-5" />, label: 'PNG · JPG', tone: 'forest' }]
+            : [
+                { icon: <Type className="h-5 w-5" />, label: 'TTF · OTF', tone: 'cobalt' },
+                { icon: <ImagePlus className="h-5 w-5" />, label: 'PNG · JPG', tone: 'forest' },
+              ]
+        }
+      />
       {/* Main Tab Body */}
       <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
         {/* One-tap Looks Strip */}
@@ -285,6 +397,29 @@ export const InspectorPanel: React.FC = () => {
         <div className="flex items-center justify-between border-b border-[#1e242b]/20 bg-[#f7f5f0] px-3.5 py-2.5">
           <h2 className="text-sm font-extrabold text-[#1b2026]">{tabTitles[activeTab]}</h2>
         </div>
+
+        {/* Inline drag-and-drop status banner */}
+        {dropStatus && (
+          <div
+            className={`flex items-center justify-between gap-2 border-b border-[#1e242b]/20 px-3 py-2 text-[11px] font-semibold ${
+              dropStatus.kind === 'ok'
+                ? 'bg-[#e6f2ec] text-[#1d4d37]'
+                : 'bg-[#fde8e8] text-[#8e222e]'
+            }`}
+          >
+            <span className="flex items-center gap-1.5 min-w-0">
+              {dropStatus.kind === 'ok' && <Check className="h-3.5 w-3.5 shrink-0" />}
+              <span className="truncate">{dropStatus.text}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setDropStatus(null)}
+              className="font-bold underline shrink-0 cursor-pointer"
+            >
+              {t(uiLanguage, 'close')}
+            </button>
+          </div>
+        )}
 
         {/* Scrollable Panel Content */}
         <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-4">
@@ -410,6 +545,22 @@ export const InspectorPanel: React.FC = () => {
                     <span>{t(uiLanguage, 'uploadFont')}</span>
                   </button>
                 </div>
+
+                {/* Subtle drag & drop font hint */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!user) {
+                      openAuthPrompt(t(uiLanguage, 'authPromptUploadFont'));
+                      return;
+                    }
+                    fontInputRef.current?.click();
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#1e242b]/35 bg-[#f7f5f0]/70 px-2.5 py-2 text-[11px] font-semibold text-[#5c636d] transition-colors hover:border-[#1e242b] hover:bg-[#ecd66d]/25 hover:text-[#1b2026] cursor-pointer"
+                >
+                  <Type className="h-3.5 w-3.5 text-[#2347a8]" />
+                  <span>{t(uiLanguage, 'dndFontDropHint')}</span>
+                </button>
 
                 {/* Font cards grid */}
                 <div className="grid grid-cols-2 gap-2">
@@ -771,10 +922,15 @@ export const InspectorPanel: React.FC = () => {
                       }
                       photoInputRef.current?.click();
                     }}
-                    className="studio-btn flex w-full items-center justify-center gap-2 bg-white py-2 text-xs font-bold text-[#1b2026]"
+                    className="flex w-full flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-[#1e242b]/35 bg-[#f7f5f0]/80 px-3 py-3 text-center transition-colors hover:border-[#1e242b] hover:bg-[#ecd66d]/25 cursor-pointer"
                   >
-                    <ImagePlus className="h-4 w-4" />
-                    <span>{t(uiLanguage, 'uploadPhoto')}</span>
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#1b2026]">
+                      <ImagePlus className="h-4 w-4 text-[#245c43]" />
+                      <span>{t(uiLanguage, 'uploadPhoto')}</span>
+                    </div>
+                    <span className="text-[10.5px] font-medium text-[#5c636d]">
+                      {t(uiLanguage, 'dndPageDropHint')}
+                    </span>
                   </button>
                 </div>
               )}

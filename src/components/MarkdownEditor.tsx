@@ -1,8 +1,10 @@
 import React, { useRef, useState } from 'react';
 import {
   Bold,
+  Check,
   CheckSquare,
   Code,
+  FileText,
   FileUp,
   Heading2,
   Highlighter,
@@ -25,6 +27,7 @@ import { extractPdfToMarkdown, type PdfExtractResult } from '../engine/pdfImport
 import { countWordsAndChars } from '../engine/prng';
 import { checkRateLimit, formatWaitTime } from '../lib/security';
 import { useStudioStore } from '../store/useStudioStore';
+import { DropOverlay } from './DropOverlay';
 
 export const MarkdownEditor: React.FC = () => {
   const uiLanguage = useStudioStore((s) => s.uiLanguage);
@@ -40,11 +43,14 @@ export const MarkdownEditor: React.FC = () => {
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragCounterRef = useRef(0);
 
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfResult, setPdfResult] = useState<PdfExtractResult | null>(null);
   const [pdfFileName, setPdfFileName] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [pdfNotice, setPdfNotice] = useState<string | null>(null);
+  const [isDraggingPdf, setIsDraggingPdf] = useState(false);
 
   const { words, chars } = countWordsAndChars(active.content);
 
@@ -78,11 +84,9 @@ export const MarkdownEditor: React.FC = () => {
     });
   };
 
-  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const processPdfFile = async (file: File, fromDrop = false) => {
     setPdfError(null);
+    setPdfNotice(null);
 
     const rate = checkRateLimit('pdf');
     if (!rate.allowed) {
@@ -95,6 +99,15 @@ export const MarkdownEditor: React.FC = () => {
     setPdfLoading(true);
     try {
       const result = await extractPdfToMarkdown(file);
+      // When dropping onto an empty manuscript (e.g. freshly created by hand), fill it right away.
+      if (fromDrop && !result.isScannedLikely && result.markdown.trim() && !active.content.trim()) {
+        updateActiveContent(result.markdown);
+        markActiveSource({ sourceType: 'pdf', sourceFileName: file.name });
+        setPdfResult(null);
+        setPdfFileName(null);
+        setPdfNotice(`${t(uiLanguage, 'dndEditorAutoFilled')} (${file.name})`);
+        return;
+      }
       setPdfFileName(file.name);
       setPdfResult(result);
     } catch (err) {
@@ -111,6 +124,48 @@ export const MarkdownEditor: React.FC = () => {
     } finally {
       setPdfLoading(false);
     }
+  };
+
+  const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processPdfFile(file, false);
+  };
+
+  const hasDraggedFiles = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer.types).includes('Files');
+
+  const handleDragEnter = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragCounterRef.current += 1;
+    setIsDraggingPdf(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) {
+      setIsDraggingPdf(false);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragCounterRef.current = 0;
+    setIsDraggingPdf(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    await processPdfFile(file, true);
   };
 
   const applyPdf = (mode: 'replace' | 'append') => {
@@ -133,7 +188,24 @@ export const MarkdownEditor: React.FC = () => {
     'flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-[#1b2026] transition-colors hover:border-[#1e242b] hover:bg-[#ecd66d]/45 cursor-pointer';
 
   return (
-    <section className="studio-card flex h-full min-h-[420px] flex-col overflow-hidden">
+    <section
+      className="studio-card relative flex h-full min-h-[420px] flex-col overflow-hidden"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      <DropOverlay
+        visible={isDraggingPdf}
+        uiLanguage={uiLanguage}
+        kicker={t(uiLanguage, 'dndEditorKicker')}
+        title={t(uiLanguage, 'dndEditorTitle')}
+        description={t(uiLanguage, 'dndEditorDesc')}
+        icons={[
+          { icon: <FileText className="h-5 w-5" />, label: '.PDF', tone: 'cobalt' },
+          { icon: <FileUp className="h-5 w-5" />, label: t(uiLanguage, 'importPdf'), tone: 'gold' },
+        ]}
+      />
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-1 border-b-2 border-[#1e242b] bg-[#f3f1ea] px-2.5 py-2">
         <button
@@ -311,6 +383,22 @@ export const MarkdownEditor: React.FC = () => {
       </div>
 
       {/* Inline PDF extraction confirmation banner */}
+      {pdfNotice && (
+        <div className="border-b-2 border-[#1e242b] bg-[#e6f2ec] px-3 py-2 text-xs font-semibold text-[#1d4d37] flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 truncate">
+            <Check className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{pdfNotice}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setPdfNotice(null)}
+            className="font-bold underline shrink-0 cursor-pointer"
+          >
+            {t(uiLanguage, 'close')}
+          </button>
+        </div>
+      )}
+
       {pdfError && (
         <div className="border-b-2 border-[#1e242b] bg-[#fde8e8] px-3 py-2 text-xs font-medium text-[#8e222e] flex items-center justify-between gap-2">
           <span>{pdfError}</span>

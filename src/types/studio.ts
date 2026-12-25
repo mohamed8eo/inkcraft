@@ -37,6 +37,26 @@ export interface InkColor {
   isPrimary?: boolean;
 }
 
+export interface RuledLineGuide {
+  /** Y coordinates in canonical 840x1188 space sampled across the page width */
+  yLeft: number;
+  yMid: number;
+  yRight: number;
+}
+
+export interface PaperLineGrid {
+  /** X positions (in canonical 840px width) where yLeft, yMid, yRight were measured */
+  xLeft: number;
+  xMid: number;
+  xRight: number;
+  /** Ordered top-to-bottom physical ruled lines on the page */
+  lines: RuledLineGuide[];
+  /** Average vertical spacing between consecutive lines in canonical px */
+  avgSpacing: number;
+  /** Small vertical offset so ink rests naturally on the rule (negative = slightly above) */
+  baselineOffsetPx: number;
+}
+
 export interface MarginBox {
   top: number; // mm
   right: number; // mm

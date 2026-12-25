@@ -20,11 +20,13 @@ import {
   X,
 } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
+import { DropOverlay } from '../components/DropOverlay';
 import { CursorDeskGlow, InteractiveCard, RevealOnScroll } from '../components/MotionPrimitives';
 import { UserAvatar } from '../components/UserAvatar';
 import { t } from '../data/i18n';
 import { extractPdfToMarkdown } from '../engine/pdfImporter';
 import { countWordsAndChars } from '../engine/prng';
+import { checkRateLimit, formatWaitTime } from '../lib/security';
 import { useSeoMeta } from '../lib/seo';
 import { useStudioStore } from '../store/useStudioStore';
 import type { HandwritingFace, Manuscript, UILanguage } from '../types/studio';
@@ -289,7 +291,9 @@ export const HomePage: React.FC<{ authChecked?: boolean }> = ({ authChecked = tr
   const [viewMode, setViewMode] = useState<ViewMode>('grid');
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [isDraggingPdf, setIsDraggingPdf] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragCounterRef = useRef(0);
 
   const isAr = uiLanguage === 'ar';
   const accentFont = isAr ? 'inherit' : "'Caveat', cursive";
@@ -355,11 +359,16 @@ export const HomePage: React.FC<{ authChecked?: boolean }> = ({ authChecked = tr
     navigate('/studio');
   };
 
-  const handleImportPdf = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const processPdfFile = async (file: File) => {
     setPdfError(null);
+    const rate = checkRateLimit('pdf');
+    if (!rate.allowed) {
+      setPdfError(
+        `${t(uiLanguage, 'rateLimitedTitle')}: ${t(uiLanguage, 'rateLimitedPrefix')} ${formatWaitTime(rate.retryAfterSeconds, uiLanguage)} ${t(uiLanguage, 'rateLimitedSuffix')}`
+      );
+      return;
+    }
+
     setPdfBusy(true);
     try {
       const result = await extractPdfToMarkdown(file);
@@ -373,11 +382,62 @@ export const HomePage: React.FC<{ authChecked?: boolean }> = ({ authChecked = tr
         sourceFileName: file.name,
       });
       navigate('/studio');
-    } catch {
-      setPdfError(t(uiLanguage, 'pdfReadError'));
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'invalid_type') {
+        setPdfError(t(uiLanguage, 'pdfInvalidType'));
+      } else if (code === 'file_too_large') {
+        setPdfError(t(uiLanguage, 'pdfTooLarge'));
+      } else if (code === 'too_many_pages') {
+        setPdfError(t(uiLanguage, 'pdfTooManyPages'));
+      } else {
+        setPdfError(t(uiLanguage, 'pdfReadError'));
+      }
     } finally {
       setPdfBusy(false);
     }
+  };
+
+  const handleImportPdf = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processPdfFile(file);
+  };
+
+  const hasDraggedFiles = (e: React.DragEvent) =>
+    Array.from(e.dataTransfer.types).includes('Files');
+
+  const handleDragEnter = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragCounterRef.current += 1;
+    setIsDraggingPdf(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragCounterRef.current = Math.max(0, dragCounterRef.current - 1);
+    if (dragCounterRef.current === 0) {
+      setIsDraggingPdf(false);
+    }
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    if (!hasDraggedFiles(e)) return;
+    e.preventDefault();
+    dragCounterRef.current = 0;
+    setIsDraggingPdf(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+    await processPdfFile(file);
   };
 
   const filterOptions: Array<{ id: FilterKind; label: string; count: number }> = [
@@ -388,8 +448,27 @@ export const HomePage: React.FC<{ authChecked?: boolean }> = ({ authChecked = tr
   ];
 
   return (
-    <div className="relative min-h-screen flex flex-col">
+    <div
+      className="relative min-h-screen flex flex-col"
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
       <CursorDeskGlow />
+
+      <DropOverlay
+        visible={isDraggingPdf}
+        uiLanguage={uiLanguage}
+        fullscreen
+        kicker={t(uiLanguage, 'dndHomeKicker')}
+        title={t(uiLanguage, 'dndHomeTitle')}
+        description={t(uiLanguage, 'dndHomeDesc')}
+        icons={[
+          { icon: <FileText className="h-7 w-7" />, label: '.PDF', tone: 'cobalt' },
+          { icon: <FileUp className="h-7 w-7" />, label: t(uiLanguage, 'homeNewNote'), tone: 'gold' },
+        ]}
+      />
 
       {/* Top Navigation matching LandingPage & StudioHeader */}
       <header className="sticky top-0 z-30 border-b-2 border-[#1e242b] bg-[#f7f5f0]/95 backdrop-blur-sm">
@@ -523,6 +602,20 @@ export const HomePage: React.FC<{ authChecked?: boolean }> = ({ authChecked = tr
               />
             </div>
           </div>
+
+          <button
+            type="button"
+            disabled={pdfBusy}
+            onClick={() => fileInputRef.current?.click()}
+            className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#1e242b]/35 bg-[#f7f5f0]/75 px-3.5 py-2.5 text-xs font-bold text-[#4b515b] transition-colors hover:border-[#1e242b] hover:bg-[#ecd66d]/25 hover:text-[#1b2026] cursor-pointer disabled:opacity-50"
+          >
+            {pdfBusy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#2347a8]" />
+            ) : (
+              <FileUp className="h-3.5 w-3.5 text-[#2347a8]" />
+            )}
+            <span>{pdfBusy ? t(uiLanguage, 'homePdfReading') : t(uiLanguage, 'dndHomeHint')}</span>
+          </button>
 
           {pdfError && (
             <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-[#942934]/40 bg-[#fde8e8] px-3.5 py-2 text-xs font-semibold text-[#942934]">

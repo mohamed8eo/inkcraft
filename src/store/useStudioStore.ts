@@ -180,7 +180,7 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
     uiLanguage: 'en',
     manuscripts: [initialEn, initialAr],
     activeId: initialEn.id,
-    favoriteFaceIds: ['caveat', 'aref-ruqaa'],
+    favoriteFaceIds: ['caveat', 'kalam', 'reenie-beanie', 'aref-ruqaa', 'playpen-sans-arabic', 'gulzar'],
     customFaces: [],
     customLooks: [],
     activeInspectorTab: 'handwriting',
