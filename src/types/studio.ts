@@ -38,6 +38,29 @@ export interface GlyphSet {
   fallbackFamily?: string;
 }
 
+export interface PaperBounds {
+  /** Normalized 0..1 fractions inside canonical 840x1188 page space */
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface PhotoLightingProfile {
+  /** Mean luminance of the paper surface (0..255) */
+  meanLum: number;
+  /** Standard deviation / spread of lighting across the paper */
+  lumSpread: number;
+  /** 0 = bright crisp paper, 1 = very dim/dark photographed paper */
+  darkness: number;
+  /** Average RGB tint of the paper surface */
+  tintR: number;
+  tintG: number;
+  tintB: number;
+  /** Estimated natural softness (0.45..1.1) for matching ink blur to photo focus */
+  softness: number;
+}
+
 export interface CustomMockup {
   id: string;
   name: string;
@@ -52,10 +75,24 @@ export interface CustomMockup {
   rightLineGrid?: PaperLineGrid | null;
   /** Pre-detected ruled line grid for left page */
   leftLineGrid?: PaperLineGrid | null;
+  /** Detected paper sheet interior bounds for ink clipping (0..1 fractions) */
+  rightPaperBounds?: PaperBounds | null;
+  leftPaperBounds?: PaperBounds | null;
+  /** Detected photo lighting profile for adaptive ink blending */
+  rightLighting?: PhotoLightingProfile | null;
+  leftLighting?: PhotoLightingProfile | null;
   /** Suggested margins (mm) tuned by the user during preview */
   margins?: Partial<MarginBox>;
   /** Optional swap for single/paired display */
   swapSides?: boolean;
+  /** Manual vertical baseline offset tweak in canonical px (-12..12) */
+  lineOffsetPx?: number;
+  /** Manual line tilt override in degrees (-5..5) */
+  lineTiltDeg?: number;
+  /** How strongly ink blends/softens into the photo (0.5..1.2, default 1.0) */
+  inkBlendStrength?: number;
+  /** Whether the photo was auto-cropped to its paper boundary */
+  autoCropToPaper?: boolean;
 }
 
 export interface HandwritingFace {

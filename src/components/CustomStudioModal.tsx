@@ -5,13 +5,16 @@ import {
   ArrowUp,
   BookOpen,
   Check,
+  Crop,
   Download,
   Eraser,
   Lock,
   PenTool,
   Plus,
+  RefreshCw,
   RotateCw,
   Sparkles,
+  SunMedium,
   Trash2,
   Upload,
   X,
@@ -31,10 +34,24 @@ import {
   SHEET_1_CHARS,
   SHEET_2_CHARS,
 } from '../engine/glyphEngine';
-import { detectRuledLinesFromImage, evalRuledLineY } from '../engine/lineDetector';
+import {
+  applyLineGridAdjustments,
+  cropImageDataUrlToBounds,
+  detectPageGeometryFromImage,
+  evalRuledLineSlope,
+  evalRuledLineY,
+} from '../engine/lineDetector';
 import { createSeededRng } from '../engine/prng';
 import { useStudioStore } from '../store/useStudioStore';
-import type { CustomMockup, GlyphEntry, GlyphSet, HandwritingFace, PaperLineGrid } from '../types/studio';
+import type {
+  CustomMockup,
+  GlyphEntry,
+  GlyphSet,
+  HandwritingFace,
+  PaperBounds,
+  PaperLineGrid,
+  PhotoLightingProfile,
+} from '../types/studio';
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -228,15 +245,33 @@ const GlyphDrawPad: React.FC<{
 };
 
 /**
- * Live analysis preview for Custom Page (Notebook Mockup) showing detected ruled lines + margins.
+ * Live analysis preview for Custom Page (Notebook Mockup) showing:
+ * - Detected paper boundary (amber dashed)
+ * - Detected curved ruled lines (emerald)
+ * - Writable margin box (blue dashed)
+ * - Sample handwriting aligned to the curved lines with lighting-matched ink blending
  */
 const MockupAnalysisPreview: React.FC<{
   photoDataUrl: string;
   isLined: boolean;
   lineGrid: PaperLineGrid | null;
+  paperBounds: PaperBounds | null;
+  lighting: PhotoLightingProfile | null;
+  inkBlendStrength: number;
   margins: { top: number; right: number; bottom: number; left: number };
   label: string;
-}> = ({ photoDataUrl, isLined, lineGrid, margins, label }) => {
+  uiLanguage: 'en' | 'ar';
+}> = ({
+  photoDataUrl,
+  isLined,
+  lineGrid,
+  paperBounds,
+  lighting,
+  inkBlendStrength,
+  margins,
+  label,
+  uiLanguage,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -265,16 +300,32 @@ const MockupAnalysisPreview: React.FC<{
       }
       ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H);
 
-      // Overlay detected ruled lines
-      if (isLined && lineGrid && lineGrid.lines.length > 0) {
-        const scaleX = W / CANONICAL_PAGE_WIDTH;
-        const scaleY = H / CANONICAL_PAGE_HEIGHT;
+      const scaleX = W / CANONICAL_PAGE_WIDTH;
+      const scaleY = H / CANONICAL_PAGE_HEIGHT;
+
+      // 1. Detected paper clip boundary (subtle amber outline)
+      if (paperBounds) {
         ctx.save();
-        ctx.strokeStyle = 'rgba(36, 92, 67, 0.72)';
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = 'rgba(217, 138, 22, 0.85)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(
+          paperBounds.left * W,
+          paperBounds.top * H,
+          (1 - paperBounds.left - paperBounds.right) * W,
+          (1 - paperBounds.top - paperBounds.bottom) * H
+        );
+        ctx.restore();
+      }
+
+      // 2. Detected curved ruled lines
+      if (isLined && lineGrid && lineGrid.lines.length > 0) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(36, 92, 67, 0.65)';
+        ctx.lineWidth = 1.25;
         for (const ln of lineGrid.lines) {
           ctx.beginPath();
-          const steps = 10;
+          const steps = 12;
           for (let i = 0; i <= steps; i++) {
             const cx = (CANONICAL_PAGE_WIDTH * i) / steps;
             const cy = evalRuledLineY(lineGrid, ln, cx, false);
@@ -286,16 +337,69 @@ const MockupAnalysisPreview: React.FC<{
         ctx.restore();
       }
 
-      // Overlay margin box
-      const scaleX = W / CANONICAL_PAGE_WIDTH;
-      const scaleY = H / CANONICAL_PAGE_HEIGHT;
-      const left = margins.left * MM_TO_PX * scaleX;
-      const top = margins.top * MM_TO_PX * scaleY;
-      const right = W - margins.right * MM_TO_PX * scaleX;
+      // 3. Live sample handwriting aligned directly to the curved lines with lighting-matched ink
+      const leftPx = margins.left * MM_TO_PX;
+      const rightPx = CANONICAL_PAGE_WIDTH - margins.right * MM_TO_PX;
+      const topPx = margins.top * MM_TO_PX;
+      const midX = (leftPx + rightPx) / 2;
+
+      const darkness = lighting?.darkness ?? 0.18;
+      const inkAlpha = Math.max(0.65, Math.min(0.92, 0.9 - darkness * 0.15 * inkBlendStrength));
+      const blurPx = (0.28 + darkness * 0.35) * inkBlendStrength;
+
+      const sampleLines =
+        uiLanguage === 'ar'
+          ? ['معاينة سطر بخط اليد', 'الخط يتابع انحناء السطور']
+          : ['Sample handwritten line', 'Follows page curve & tilt'];
+
+      if (isLined && lineGrid && lineGrid.lines.length >= 2) {
+        const startIdx = Math.max(
+          0,
+          lineGrid.lines.findIndex((ln) => ln.yMid >= topPx + 6)
+        );
+        ctx.save();
+        if (paperBounds) {
+          ctx.beginPath();
+          ctx.rect(
+            paperBounds.left * W,
+            paperBounds.top * H,
+            (1 - paperBounds.left - paperBounds.right) * W,
+            (1 - paperBounds.top - paperBounds.bottom) * H
+          );
+          ctx.clip();
+        }
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.globalAlpha = inkAlpha;
+        ctx.filter = `blur(${blurPx.toFixed(2)}px)`;
+        ctx.fillStyle = '#193b8f';
+        const fontSizePx = Math.max(7, Math.min(13, lineGrid.avgSpacing * 0.68 * scaleY));
+        ctx.font = `600 ${fontSizePx.toFixed(1)}px ${uiLanguage === 'ar' ? "'Amiri', serif" : "'Caveat', cursive"}`;
+        ctx.direction = uiLanguage === 'ar' ? 'rtl' : 'ltr';
+        ctx.textAlign = 'center';
+
+        sampleLines.forEach((txt, idx) => {
+          const ln = lineGrid.lines[Math.min(lineGrid.lines.length - 1, startIdx + idx)];
+          if (!ln) return;
+          const cy = evalRuledLineY(lineGrid, ln, midX, false) + lineGrid.baselineOffsetPx;
+          const slope = evalRuledLineSlope(lineGrid, ln, midX, false);
+          ctx.save();
+          ctx.translate(midX * scaleX, cy * scaleY);
+          ctx.rotate(Math.atan(slope));
+          ctx.fillText(txt, 0, 0);
+          ctx.restore();
+        });
+        ctx.filter = 'none';
+        ctx.restore();
+      }
+
+      // 4. Overlay writable margin box
+      const left = leftPx * scaleX;
+      const top = topPx * scaleY;
+      const right = rightPx * scaleX;
       const bottom = H - margins.bottom * MM_TO_PX * scaleY;
       ctx.save();
       ctx.strokeStyle = '#2347a8';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.8;
       ctx.setLineDash([6, 4]);
       ctx.strokeRect(left, top, Math.max(20, right - left), Math.max(20, bottom - top));
       ctx.restore();
@@ -303,12 +407,12 @@ const MockupAnalysisPreview: React.FC<{
     return () => {
       active = false;
     };
-  }, [photoDataUrl, isLined, lineGrid, margins]);
+  }, [photoDataUrl, isLined, lineGrid, paperBounds, lighting, inkBlendStrength, margins, uiLanguage]);
 
   return (
     <div className="flex flex-col items-center gap-1.5">
       <div className="overflow-hidden rounded-xl border-2 border-[#1e242b] bg-white shadow-[3px_3px_0px_#1e242b]">
-        <canvas ref={canvasRef} width={220} height={311} className="block h-[220px] w-auto sm:h-[260px]" />
+        <canvas ref={canvasRef} width={250} height={354} className="block h-[240px] w-auto sm:h-[290px]" />
       </div>
       <span className="text-[11px] font-bold text-[#5c636d]">{label}</span>
     </div>
@@ -408,7 +512,16 @@ export const CustomStudioModal: React.FC = () => {
   const [swapSides, setSwapSides] = useState(false);
   const [rightGrid, setRightGrid] = useState<PaperLineGrid | null>(null);
   const [leftGrid, setLeftGrid] = useState<PaperLineGrid | null>(null);
-  const [pageMargins, setPageMargins] = useState({ top: 18, right: 16, bottom: 18, left: 16 });
+  const [rightBounds, setRightBounds] = useState<PaperBounds | null>(null);
+  const [leftBounds, setLeftBounds] = useState<PaperBounds | null>(null);
+  const [rightLighting, setRightLighting] = useState<PhotoLightingProfile | null>(null);
+  const [leftLighting, setLeftLighting] = useState<PhotoLightingProfile | null>(null);
+  const [lineOffsetPx, setLineOffsetPx] = useState(0);
+  const [lineTiltDeg, setLineTiltDeg] = useState(0);
+  const [inkBlendStrength, setInkBlendStrength] = useState(1.0);
+  const [autoCropApplied, setAutoCropApplied] = useState(false);
+  const [pageMargins, setPageMargins] = useState({ top: 26, right: 20, bottom: 24, left: 20 });
+  const skipNextAutoMarginRef = useRef(false);
   const rightInputRef = useRef<HTMLInputElement | null>(null);
   const leftInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -430,16 +543,26 @@ export const CustomStudioModal: React.FC = () => {
     [glyphs]
   );
 
-  // Auto-detect ruled lines when right/left photo changes
+  // Auto-detect paper bounds, lighting profile, curved ruled lines, and smart margins
   useEffect(() => {
     if (!rightPhoto) {
       setRightGrid(null);
+      setRightBounds(null);
+      setRightLighting(null);
       return;
     }
     let alive = true;
     loadHtmlImage(rightPhoto).then((img) => {
       if (!alive || !img) return;
-      setRightGrid(detectRuledLinesFromImage(img, rightPhoto));
+      const geo = detectPageGeometryFromImage(img, rightPhoto);
+      setRightGrid(geo.lineGrid);
+      setRightBounds(geo.paperBounds);
+      setRightLighting(geo.lighting);
+      if (skipNextAutoMarginRef.current) {
+        skipNextAutoMarginRef.current = false;
+      } else {
+        setPageMargins(geo.suggestedMarginsMm);
+      }
     });
     return () => {
       alive = false;
@@ -449,17 +572,31 @@ export const CustomStudioModal: React.FC = () => {
   useEffect(() => {
     if (!leftPhoto) {
       setLeftGrid(null);
+      setLeftBounds(null);
+      setLeftLighting(null);
       return;
     }
     let alive = true;
     loadHtmlImage(leftPhoto).then((img) => {
       if (!alive || !img) return;
-      setLeftGrid(detectRuledLinesFromImage(img, leftPhoto));
+      const geo = detectPageGeometryFromImage(img, leftPhoto);
+      setLeftGrid(geo.lineGrid);
+      setLeftBounds(geo.paperBounds);
+      setLeftLighting(geo.lighting);
     });
     return () => {
       alive = false;
     };
   }, [leftPhoto]);
+
+  const adjustedRightGrid = useMemo(
+    () => applyLineGridAdjustments(rightGrid, lineOffsetPx, lineTiltDeg),
+    [rightGrid, lineOffsetPx, lineTiltDeg]
+  );
+  const adjustedLeftGrid = useMemo(
+    () => applyLineGridAdjustments(leftGrid, lineOffsetPx, lineTiltDeg),
+    [leftGrid, lineOffsetPx, lineTiltDeg]
+  );
 
   if (!isOpen) return null;
 
@@ -478,22 +615,75 @@ export const CustomStudioModal: React.FC = () => {
     setSwapSides(false);
     setRightGrid(null);
     setLeftGrid(null);
-    setPageMargins({ top: 18, right: 16, bottom: 18, left: 16 });
+    setRightBounds(null);
+    setLeftBounds(null);
+    setRightLighting(null);
+    setLeftLighting(null);
+    setLineOffsetPx(0);
+    setLineTiltDeg(0);
+    setInkBlendStrength(1.0);
+    setAutoCropApplied(false);
+    setPageMargins({ top: 26, right: 20, bottom: 24, left: 20 });
   };
 
   const loadMockupForEdit = (m: CustomMockup) => {
+    skipNextAutoMarginRef.current = true;
     setEditingMockupId(m.id);
     setMockupName(m.name);
     setRightPhoto(m.rightPhotoDataUrl);
     setLeftPhoto(m.leftPhotoDataUrl ?? null);
     setIsLined(m.isLined);
     setSwapSides(Boolean(m.swapSides));
+    setRightBounds(m.rightPaperBounds ?? null);
+    setLeftBounds(m.leftPaperBounds ?? null);
+    setRightLighting(m.rightLighting ?? null);
+    setLeftLighting(m.leftLighting ?? null);
+    setLineOffsetPx(m.lineOffsetPx ?? 0);
+    setLineTiltDeg(m.lineTiltDeg ?? 0);
+    setInkBlendStrength(m.inkBlendStrength ?? 1.0);
+    setAutoCropApplied(Boolean(m.autoCropToPaper));
     setPageMargins({
-      top: m.margins?.top ?? 18,
-      right: m.margins?.right ?? 16,
-      bottom: m.margins?.bottom ?? 18,
-      left: m.margins?.left ?? 16,
+      top: m.margins?.top ?? 26,
+      right: m.margins?.right ?? 20,
+      bottom: m.margins?.bottom ?? 24,
+      left: m.margins?.left ?? 20,
     });
+  };
+
+  const handleCropToPaper = async () => {
+    if (!rightPhoto || !rightBounds) return;
+    const croppedR = await cropImageDataUrlToBounds(rightPhoto, rightBounds);
+    setRightPhoto(croppedR);
+    if (leftPhoto && leftBounds) {
+      const croppedL = await cropImageDataUrlToBounds(leftPhoto, leftBounds);
+      setLeftPhoto(croppedL);
+    }
+    setLineOffsetPx(0);
+    setLineTiltDeg(0);
+    setAutoCropApplied(true);
+  };
+
+  const handleRedetectLines = async () => {
+    if (!rightPhoto) return;
+    const imgR = await loadHtmlImage(rightPhoto);
+    if (imgR) {
+      const geoR = detectPageGeometryFromImage(imgR, `${rightPhoto}#r${Date.now()}`);
+      setRightGrid(geoR.lineGrid);
+      setRightBounds(geoR.paperBounds);
+      setRightLighting(geoR.lighting);
+      setPageMargins(geoR.suggestedMarginsMm);
+      setLineOffsetPx(0);
+      setLineTiltDeg(0);
+    }
+    if (leftPhoto) {
+      const imgL = await loadHtmlImage(leftPhoto);
+      if (imgL) {
+        const geoL = detectPageGeometryFromImage(imgL, `${leftPhoto}#l${Date.now()}`);
+        setLeftGrid(geoL.lineGrid);
+        setLeftBounds(geoL.paperBounds);
+        setLeftLighting(geoL.lighting);
+      }
+    }
   };
 
   const handleSaveMockup = () => {
@@ -508,8 +698,16 @@ export const CustomStudioModal: React.FC = () => {
       isLined,
       rightLineGrid: isLined ? rightGrid : null,
       leftLineGrid: isLined ? leftGrid : null,
+      rightPaperBounds: rightBounds,
+      leftPaperBounds: leftBounds,
+      rightLighting,
+      leftLighting,
       margins: pageMargins,
       swapSides,
+      lineOffsetPx,
+      lineTiltDeg,
+      inkBlendStrength,
+      autoCropToPaper: autoCropApplied,
     };
     if (editingMockupId) {
       updateCustomMockup(mockup);
@@ -931,6 +1129,94 @@ export const CustomStudioModal: React.FC = () => {
                     )}
                   </div>
 
+                  {/* Fine-tune Alignment & Ink Realism */}
+                  {rightPhoto && (
+                    <div className="space-y-2.5 border-t border-[#1e242b]/15 pt-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-[#1b2026]">
+                          Fine-tune alignment & ink
+                        </span>
+                        {rightLighting && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#1e242b]/25 bg-[#fff8dc] px-2 py-0.5 text-[10px] font-bold text-[#6f5500]">
+                            <SunMedium className="h-3 w-3" />
+                            {rightLighting.darkness > 0.48
+                              ? 'Dim photo · ink softened'
+                              : rightLighting.darkness > 0.28
+                                ? 'Natural indoor lighting'
+                                : 'Bright paper'}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={handleCropToPaper}
+                          className="studio-btn flex items-center gap-1 bg-white px-2.5 py-1 text-[11px] font-bold text-[#1b2026]"
+                        >
+                          <Crop className="h-3 w-3 text-[#245c43]" />
+                          <span>Crop to paper</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleRedetectLines}
+                          className="studio-btn flex items-center gap-1 bg-white px-2.5 py-1 text-[11px] font-bold text-[#1b2026]"
+                        >
+                          <RefreshCw className="h-3 w-3 text-[#2347a8]" />
+                          <span>Re-detect lines</span>
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        <label className="block text-[11px] font-bold text-[#5c636d]">
+                          <div className="mb-0.5 flex justify-between">
+                            <span>Baseline</span>
+                            <span className="text-[#1b2026]">{lineOffsetPx > 0 ? `+${lineOffsetPx}` : lineOffsetPx} px</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-12}
+                            max={12}
+                            step={0.5}
+                            value={lineOffsetPx}
+                            onChange={(e) => setLineOffsetPx(Number(e.target.value))}
+                            className="w-full accent-[#245c43]"
+                          />
+                        </label>
+                        <label className="block text-[11px] font-bold text-[#5c636d]">
+                          <div className="mb-0.5 flex justify-between">
+                            <span>Tilt</span>
+                            <span className="text-[#1b2026]">{lineTiltDeg > 0 ? `+${lineTiltDeg}` : lineTiltDeg}°</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={-5}
+                            max={5}
+                            step={0.1}
+                            value={lineTiltDeg}
+                            onChange={(e) => setLineTiltDeg(Number(e.target.value))}
+                            className="w-full accent-[#245c43]"
+                          />
+                        </label>
+                        <label className="block text-[11px] font-bold text-[#5c636d]">
+                          <div className="mb-0.5 flex justify-between">
+                            <span>Ink blend</span>
+                            <span className="text-[#1b2026]">{Math.round(inkBlendStrength * 100)}%</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.5}
+                            max={1.3}
+                            step={0.05}
+                            value={inkBlendStrength}
+                            onChange={(e) => setInkBlendStrength(Number(e.target.value))}
+                            className="w-full accent-[#245c43]"
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Margin Sliders */}
                   <div className="space-y-2 border-t border-[#1e242b]/15 pt-3">
                     <div className="text-xs font-extrabold text-[#1b2026]">
@@ -946,7 +1232,7 @@ export const CustomStudioModal: React.FC = () => {
                           <input
                             type="range"
                             min={4}
-                            max={45}
+                            max={80}
                             value={pageMargins[side]}
                             onChange={(e) =>
                               setPageMargins((m) => ({ ...m, [side]: Number(e.target.value) }))
@@ -978,11 +1264,15 @@ export const CustomStudioModal: React.FC = () => {
                           <MockupAnalysisPreview
                             photoDataUrl={swapSides ? rightPhoto : leftPhoto}
                             isLined={isLined}
-                            lineGrid={swapSides ? rightGrid : leftGrid}
+                            lineGrid={swapSides ? adjustedRightGrid : adjustedLeftGrid}
+                            paperBounds={swapSides ? rightBounds : leftBounds}
+                            lighting={swapSides ? rightLighting : leftLighting}
+                            inkBlendStrength={inkBlendStrength}
                             margins={pageMargins}
+                            uiLanguage={uiLanguage}
                             label={`Left · ${
-                              isLined && (swapSides ? rightGrid : leftGrid)
-                                ? `${(swapSides ? rightGrid : leftGrid)!.lines.length} ${t(uiLanguage, 'customDetectedLines')}`
+                              isLined && (swapSides ? adjustedRightGrid : adjustedLeftGrid)
+                                ? `${(swapSides ? adjustedRightGrid : adjustedLeftGrid)!.lines.length} ${t(uiLanguage, 'customDetectedLines')}`
                                 : t(uiLanguage, 'customBlankToggle')
                             }`}
                           />
@@ -990,17 +1280,21 @@ export const CustomStudioModal: React.FC = () => {
                         <MockupAnalysisPreview
                           photoDataUrl={swapSides && leftPhoto ? leftPhoto : rightPhoto}
                           isLined={isLined}
-                          lineGrid={swapSides && leftPhoto ? leftGrid : rightGrid}
+                          lineGrid={swapSides && leftPhoto ? adjustedLeftGrid : adjustedRightGrid}
+                          paperBounds={swapSides && leftPhoto ? leftBounds : rightBounds}
+                          lighting={swapSides && leftPhoto ? leftLighting : rightLighting}
+                          inkBlendStrength={inkBlendStrength}
                           margins={pageMargins}
+                          uiLanguage={uiLanguage}
                           label={`Right · ${
-                            isLined && (swapSides && leftPhoto ? leftGrid : rightGrid)
-                              ? `${(swapSides && leftPhoto ? leftGrid : rightGrid)!.lines.length} ${t(uiLanguage, 'customDetectedLines')}`
+                            isLined && (swapSides && leftPhoto ? adjustedLeftGrid : adjustedRightGrid)
+                              ? `${(swapSides && leftPhoto ? adjustedLeftGrid : adjustedRightGrid)!.lines.length} ${t(uiLanguage, 'customDetectedLines')}`
                               : t(uiLanguage, 'customNoLinesDetected')
                           }`}
                         />
                       </div>
                       <p className="text-[11px] font-medium text-[#5c636d]">
-                        Green lines = detected ruled lines · Blue dashed box = writable margin area
+                        Green curves = detected rules · Blue box = writable margins · Amber frame = paper clip boundary
                       </p>
                     </div>
                   ) : (

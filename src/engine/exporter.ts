@@ -3,7 +3,10 @@ import { PDFDocument } from 'pdf-lib';
 import { useStudioStore } from '../store/useStudioStore';
 import type { HandwritingFace, Manuscript, PaperLineGrid } from '../types/studio';
 import { paginateManuscript, renderPageToCanvas } from './handwritingEngine';
-import { detectRuledLinesFromImage } from './lineDetector';
+import {
+  applyLineGridAdjustments,
+  detectRuledLinesFromImage,
+} from './lineDetector';
 import { loadImageCached } from './paperRenderer';
 
 async function resolveCustomLineGrid(manuscript: Manuscript): Promise<PaperLineGrid | null | undefined> {
@@ -14,9 +17,19 @@ async function resolveCustomLineGrid(manuscript: Manuscript): Promise<PaperLineG
       : undefined;
     if (saved) {
       if (!saved.isLined) return null;
-      if (saved.rightLineGrid) return saved.rightLineGrid;
-      const img = await loadImageCached(saved.rightPhotoDataUrl);
-      return img ? detectRuledLinesFromImage(img, saved.rightPhotoDataUrl) : null;
+      const baseGrid = saved.rightLineGrid
+        ? saved.rightLineGrid
+        : (await loadImageCached(saved.rightPhotoDataUrl))
+          ? detectRuledLinesFromImage(
+              (await loadImageCached(saved.rightPhotoDataUrl))!,
+              saved.rightPhotoDataUrl
+            )
+          : null;
+      return applyLineGridAdjustments(
+        baseGrid,
+        saved.lineOffsetPx ?? 0,
+        saved.lineTiltDeg ?? 0
+      );
     }
     if (manuscript.paper.customPhotoDataUrl) {
       const img = await loadImageCached(manuscript.paper.customPhotoDataUrl);

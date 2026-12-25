@@ -189,12 +189,14 @@ function resolveEffectiveFontSize(
   if (!lineGrid || !manuscript.typography.autoSize || manuscript.paper.category !== 'mockup') {
     return rawSize;
   }
-  // Ratio of face's default visual height to its natural line spacing
-  const defaultBodyRatio = Math.min(1.08, Math.max(0.72, 1 / face.lineHeightFactor + 0.16));
-  const scriptScale = face.script !== 'latin' ? face.arabicSizeScale ?? 1 : 1;
+  // Keep letters comfortably inside the physical ruled band so descenders never collide on tight photos
+  const isArabicFace = face.script !== 'latin';
+  const defaultBodyRatio = isArabicFace
+    ? Math.min(0.82, Math.max(0.58, 1 / face.lineHeightFactor + 0.04))
+    : Math.min(0.96, Math.max(0.68, 1 / face.lineHeightFactor + 0.1));
+  const scriptScale = isArabicFace ? face.arabicSizeScale ?? 0.94 : 1;
   const fitted = Math.round(lineGrid.avgSpacing * defaultBodyRatio * scriptScale);
-  // Keep readable floor/ceiling on canonical 840x1188 page
-  return Math.max(18, Math.min(38, fitted));
+  return Math.max(15, Math.min(38, fitted));
 }
 
 /**
@@ -376,18 +378,23 @@ export function paginateManuscript(
     const isQuote = block.kind === 'blockquote';
     const isList = block.kind === 'list-item';
 
+    const isDenseRuled = Boolean(lineGrid && lineGrid.avgSpacing < 34);
     const scaleFactor =
       isHeading
         ? block.level === 1
           ? lineGrid
-            ? 1.18
+            ? isDenseRuled
+              ? 1.12
+              : 1.18
             : 1.32
           : block.level === 2
             ? lineGrid
-              ? 1.1
+              ? isDenseRuled
+                ? 1.05
+                : 1.1
               : 1.16
             : lineGrid
-              ? 1.04
+              ? 1.03
               : 1.06
         : 1;
     const size = baseSize * scaleFactor;
@@ -459,8 +466,12 @@ export function paginateManuscript(
     });
 
     if (lineGrid) {
-      // Keep paragraphs snapped to whole ruled lines (skip 1 blank line only when spacing is generous)
-      const skipBlankLine = !isList && paraGap >= 14 && (isHeading || gridIdx < lastGridIdx);
+      // Reserve an extra line under H1 headings on dense photographed rules so tall Arabic strokes never collide
+      const extraHeadingBreath =
+        isHeading && block.level === 1 && lineGrid.avgSpacing < 32 && gridIdx < lastGridIdx;
+      const skipBlankLine =
+        extraHeadingBreath ||
+        (!isList && paraGap >= 14 && (isHeading || gridIdx < lastGridIdx));
       if (skipBlankLine) {
         gridIdx++;
         syncYFromGrid();
@@ -932,11 +943,16 @@ export async function renderPageToCanvas(
   ctx.restore();
 
   // 4. Composite offscreen ink layer onto photographed mockup with optical camera-match softness
-  //    so ink and photograph share identical sharpness/resolution (never crisp vector over soft photo).
+  //    AND photo-lighting adaptation so ink sits naturally inside dim/shadowed photos.
   if (inkCanvas) {
     mainCtx.save();
     mainCtx.globalCompositeOperation = 'multiply';
     const mockupOpt = MOCKUP_PAPER_OPTIONS.find((m) => m.id === manuscript.paper.mockupKind);
+    const savedCustomMockup =
+      manuscript.paper.mockupKind === 'custom' && manuscript.paper.customMockupId
+        ? customMockups.find((m) => m.id === manuscript.paper.customMockupId)
+        : undefined;
+
     if (mockupOpt?.paperBoundsMm) {
       const pb = mockupOpt.paperBoundsMm;
       const pbLeft = flipX ? pb.right : pb.left;
@@ -949,10 +965,42 @@ export async function renderPageToCanvas(
         CANONICAL_PAGE_HEIGHT - (pb.top + pb.bottom) * MM_TO_PX
       );
       mainCtx.clip();
+    } else if (savedCustomMockup) {
+      const isRightSide = page.direction === 'ltr' ? page.pageIndex % 2 === 0 : page.pageIndex % 2 === 1;
+      const pickRight = savedCustomMockup.swapSides ? !isRightSide : isRightSide;
+      const pb =
+        savedCustomMockup.leftPhotoDataUrl && !pickRight
+          ? savedCustomMockup.leftPaperBounds ?? savedCustomMockup.rightPaperBounds
+          : savedCustomMockup.rightPaperBounds;
+      if (pb) {
+        const pbLeft = flipX ? pb.right : pb.left;
+        const pbRight = flipX ? pb.left : pb.right;
+        mainCtx.beginPath();
+        mainCtx.rect(
+          pbLeft * CANONICAL_PAGE_WIDTH,
+          pb.top * CANONICAL_PAGE_HEIGHT,
+          (1 - pbLeft - pbRight) * CANONICAL_PAGE_WIDTH,
+          (1 - pb.top - pb.bottom) * CANONICAL_PAGE_HEIGHT
+        );
+        mainCtx.clip();
+      }
     }
 
+    // Read adaptive lighting profile for custom photos (darkness, softness, blend strength)
+    const activeLighting = savedCustomMockup
+      ? savedCustomMockup.leftPhotoDataUrl &&
+        ((page.direction === 'ltr' ? page.pageIndex % 2 === 1 : page.pageIndex % 2 === 0) !==
+          Boolean(savedCustomMockup.swapSides))
+        ? savedCustomMockup.leftLighting ?? savedCustomMockup.rightLighting
+        : savedCustomMockup.rightLighting
+      : undefined;
+
+    const blend = savedCustomMockup?.inkBlendStrength ?? 1.0;
+    const darkness = activeLighting?.darkness ?? 0.15;
+    const baseSoftness = activeLighting?.softness ?? 0.52;
+
     // Downscale->upscale pass softly matches the photograph's natural JPEG/sensor resolution
-    const photoScale = 0.78;
+    const photoScale = Math.max(0.62, Math.min(0.84, 0.84 - darkness * 0.14 - (blend - 1) * 0.1));
     const lowCanvas = document.createElement('canvas');
     lowCanvas.width = Math.max(1, Math.round(W * scale * photoScale));
     lowCanvas.height = Math.max(1, Math.round(H * scale * photoScale));
@@ -961,10 +1009,16 @@ export async function renderPageToCanvas(
     lowCtx.imageSmoothingQuality = 'high';
     lowCtx.drawImage(inkCanvas, 0, 0, lowCanvas.width, lowCanvas.height);
 
+    // On darker/dimmer photos, soften ink contrast and slightly reduce opacity so ink merges with paper shadows
+    const blurPx = (baseSoftness * (0.75 + darkness * 0.65) * blend * scale).toFixed(2);
+    const contrastVal = Math.max(0.76, Math.min(0.98, 0.96 - darkness * 0.16)).toFixed(2);
+    const brightnessLift = Math.min(1.18, 1 + darkness * 0.16).toFixed(2);
+    const inkAlpha = Math.max(0.66, Math.min(0.94, 0.93 - darkness * 0.14 * blend));
+
     mainCtx.imageSmoothingEnabled = true;
     mainCtx.imageSmoothingQuality = 'high';
-    mainCtx.filter = `blur(${(0.45 * scale).toFixed(2)}px) contrast(0.94)`;
-    mainCtx.globalAlpha = 0.92;
+    mainCtx.filter = `blur(${blurPx}px) contrast(${contrastVal}) brightness(${brightnessLift})`;
+    mainCtx.globalAlpha = inkAlpha;
     mainCtx.drawImage(lowCanvas, 0, 0, W, H);
     mainCtx.filter = 'none';
     mainCtx.restore();

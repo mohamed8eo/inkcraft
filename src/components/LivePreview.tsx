@@ -23,7 +23,10 @@ import {
   type PaginatedPage,
 } from '../engine/handwritingEngine';
 import { getMarginBoxPx, loadImageCached } from '../engine/paperRenderer';
-import { detectRuledLinesFromImage } from '../engine/lineDetector';
+import {
+  applyLineGridAdjustments,
+  detectRuledLinesFromImage,
+} from '../engine/lineDetector';
 import type { PaperLineGrid } from '../types/studio';
 import { useStudioStore } from '../store/useStudioStore';
 
@@ -81,11 +84,20 @@ export const LivePreview: React.FC = () => {
         if (!saved.isLined) {
           setCustomLineGrid(null);
         } else if (saved.rightLineGrid) {
-          setCustomLineGrid(saved.rightLineGrid);
+          setCustomLineGrid(
+            applyLineGridAdjustments(
+              saved.rightLineGrid,
+              saved.lineOffsetPx ?? 0,
+              saved.lineTiltDeg ?? 0
+            )
+          );
         } else {
           loadImageCached(saved.rightPhotoDataUrl).then((img) => {
             if (!activeEffect) return;
-            setCustomLineGrid(img ? detectRuledLinesFromImage(img, saved.rightPhotoDataUrl) : null);
+            const detected = img ? detectRuledLinesFromImage(img, saved.rightPhotoDataUrl) : null;
+            setCustomLineGrid(
+              applyLineGridAdjustments(detected, saved.lineOffsetPx ?? 0, saved.lineTiltDeg ?? 0)
+            );
           });
         }
       } else if (active.paper.customPhotoDataUrl) {
