@@ -1,7 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|mockups/|robots\\.txt|sitemap\\.xml|ads\\.txt|favicon\\.svg).*)",
+      "source": "/((?!api/|assets/|mockups/|robots\\.txt|sitemap\\.xml|ads\\.txt|favicon\\.svg|googled92f2d1d1cf57644\\.html).*)",
       "destination": "/index.html"
     }
   ],
