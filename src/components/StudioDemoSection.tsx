@@ -52,28 +52,7 @@ export const StudioDemoSection: React.FC<StudioDemoSectionProps> = ({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState<number | null>(null);
   const [hasInteracted, setHasInteracted] = useState(false);
-
-  // Lazy-load the demo video when the section nears the viewport
-  useEffect(() => {
-    const el = sectionRef.current;
-    if (!el || shouldLoadVideo) return;
-    if (typeof window === 'undefined' || !('IntersectionObserver' in window)) {
-      setShouldLoadVideo(true);
-      return;
-    }
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setShouldLoadVideo(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '300px 0px' }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [shouldLoadVideo]);
+  const pendingSeekRef = useRef<number | null>(null);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -82,6 +61,15 @@ export const StudioDemoSection: React.FC<StudioDemoSectionProps> = ({
     const syncDuration = () => {
       if (Number.isFinite(video.duration) && video.duration > 0) {
         setDuration(video.duration);
+      }
+      if (pendingSeekRef.current !== null) {
+        const clamped =
+          Number.isFinite(video.duration) && video.duration > 0
+            ? Math.min(pendingSeekRef.current, Math.max(0, video.duration - 1))
+            : pendingSeekRef.current;
+        video.currentTime = clamped;
+        setCurrentTime(clamped);
+        pendingSeekRef.current = null;
       }
     };
 
@@ -160,7 +148,9 @@ export const StudioDemoSection: React.FC<StudioDemoSectionProps> = ({
   const jumpToChapter = (time: number) => {
     setHasInteracted(true);
     if (!shouldLoadVideo) {
+      pendingSeekRef.current = time;
       setShouldLoadVideo(true);
+      return;
     }
     const video = videoRef.current;
     if (!video) return;
