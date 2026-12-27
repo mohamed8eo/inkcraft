@@ -862,7 +862,7 @@ export const ProfilePage: React.FC<{ authChecked?: boolean }> = ({ authChecked =
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="truncate text-sm font-extrabold text-[#1b2026]">
-                              {m.title}
+                              {m.title || t(uiLanguage, 'emptyTitle')}
                             </span>
                             {m.sourceType === 'pdf' && (
                               <span className="rounded-full border border-[#1e242b]/25 bg-[#eef2fb] px-2 py-0.5 text-[10px] font-bold text-[#2347a8]">

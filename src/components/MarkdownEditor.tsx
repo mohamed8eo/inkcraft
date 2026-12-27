@@ -25,6 +25,7 @@ import {
 import { t } from '../data/i18n';
 import { extractPdfToMarkdown, type PdfExtractResult } from '../engine/pdfImporter';
 import { countWordsAndChars } from '../engine/prng';
+import { deriveTitleFromPdfFilename } from '../engine/titleHelper';
 import { checkRateLimit, formatWaitTime } from '../lib/security';
 import { useStudioStore } from '../store/useStudioStore';
 import { DropOverlay } from './DropOverlay';
@@ -36,6 +37,7 @@ export const MarkdownEditor: React.FC = () => {
     s.manuscripts.find((m) => m.id === s.activeId) ?? s.manuscripts[0]
   );
   const updateActiveContent = useStudioStore((s) => s.updateActiveContent);
+  const updateActiveTitle = useStudioStore((s) => s.updateActiveTitle);
   const markActiveSource = useStudioStore((s) => s.markActiveSource);
   const undoContent = useStudioStore((s) => s.undoContent);
   const redoContent = useStudioStore((s) => s.redoContent);
@@ -104,6 +106,10 @@ export const MarkdownEditor: React.FC = () => {
       if (fromDrop && !result.isScannedLikely && result.markdown.trim() && !active.content.trim()) {
         updateActiveContent(result.markdown);
         markActiveSource({ sourceType: 'pdf', sourceFileName: file.name });
+        const pdfTitle = deriveTitleFromPdfFilename(file.name);
+        if (pdfTitle) {
+          updateActiveTitle(pdfTitle);
+        }
         setPdfResult(null);
         setPdfFileName(null);
         setPdfNotice(`${t(uiLanguage, 'dndEditorAutoFilled')} (${file.name})`);
@@ -174,13 +180,18 @@ export const MarkdownEditor: React.FC = () => {
       setPdfResult(null);
       return;
     }
+    const wasEmpty = !active.content.trim();
     if (mode === 'replace') {
       updateActiveContent(pdfResult.markdown);
     } else {
-      const sep = active.content.trim() ? '\n\n' : '';
+      const sep = wasEmpty ? '' : '\n\n';
       updateActiveContent(active.content + sep + pdfResult.markdown);
     }
     markActiveSource({ sourceType: 'pdf', sourceFileName: pdfFileName ?? undefined });
+    const pdfTitle = pdfFileName ? deriveTitleFromPdfFilename(pdfFileName) : '';
+    if (pdfTitle && (mode === 'replace' || wasEmpty)) {
+      updateActiveTitle(pdfTitle);
+    }
     setPdfFileName(null);
     setPdfResult(null);
   };

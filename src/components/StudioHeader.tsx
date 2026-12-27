@@ -81,11 +81,12 @@ export const StudioHeader: React.FC = () => {
         <div className="flex flex-col items-center min-w-0 flex-1 max-w-md px-1 lg:w-full lg:max-w-none lg:justify-self-center">
           <input
             type="text"
+            dir="auto"
             value={active.title}
             onChange={(e) => updateActiveTitle(e.target.value)}
             aria-label={t(uiLanguage, 'manuscriptTitleLabel')}
             placeholder={t(uiLanguage, 'emptyTitle')}
-            className="w-full truncate rounded-lg border border-transparent bg-transparent px-2.5 py-0.5 text-center text-sm sm:text-[15px] font-extrabold tracking-tight text-[#1b2026] outline-none transition-colors hover:border-[#1e242b]/20 hover:bg-[#ebe7dc]/70 focus:border-[#1e242b] focus:bg-white focus:ring-2 focus:ring-[#ecd66d]"
+            className="w-full truncate rounded-lg border border-transparent bg-transparent px-2.5 py-0.5 text-center text-sm sm:text-[15px] font-extrabold tracking-tight text-[#1b2026] placeholder:text-[#5c636d]/70 outline-none transition-colors hover:border-[#1e242b]/20 hover:bg-[#ebe7dc]/70 focus:border-[#1e242b] focus:bg-white focus:ring-2 focus:ring-[#ecd66d]"
           />
           <div className="flex items-center gap-1 text-[10.5px] font-semibold text-[#245c43]">
             {isSaved ? (

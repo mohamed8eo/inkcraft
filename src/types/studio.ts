@@ -231,6 +231,8 @@ export interface LookPreset {
 export interface Manuscript {
   id: string;
   title: string;
+  /** True when the user manually set the title or it was locked from a PDF filename. */
+  titleLocked?: boolean;
   content: string;
   direction: 'auto' | 'ltr' | 'rtl';
   updatedAt: number;

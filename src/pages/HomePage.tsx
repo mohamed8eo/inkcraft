@@ -26,6 +26,7 @@ import { StudioSelect } from '../components/StudioSelect';
 import { UserAvatar } from '../components/UserAvatar';
 import { t } from '../data/i18n';
 import { extractPdfToMarkdown } from '../engine/pdfImporter';
+import { deriveTitleFromPdfFilename } from '../engine/titleHelper';
 import { countWordsAndChars } from '../engine/prng';
 import { checkRateLimit, formatWaitTime } from '../lib/security';
 import { useSeoMeta } from '../lib/seo';
@@ -377,7 +378,7 @@ export const HomePage: React.FC<{ authChecked?: boolean }> = ({ authChecked = tr
         setPdfError(t(uiLanguage, 'homePdfEmpty'));
         return;
       }
-      const cleanTitle = file.name.replace(/\.pdf$/i, '').trim() || 'Imported PDF';
+      const cleanTitle = deriveTitleFromPdfFilename(file.name) || 'Imported PDF';
       createManuscript(cleanTitle, result.markdown, {
         sourceType: 'pdf',
         sourceFileName: file.name,

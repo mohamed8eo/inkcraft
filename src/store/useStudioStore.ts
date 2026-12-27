@@ -13,6 +13,7 @@ import {
   SAMPLE_MARKDOWN,
   SAMPLE_MARKDOWN_AR,
 } from '../data/catalog';
+import { deriveTitleFromContent, resolveAutoTitle } from '../engine/titleHelper';
 import type {
   AuthUser,
   CustomMockup,
@@ -47,10 +48,15 @@ function makeId(): string {
   return `ms_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function createDefaultManuscript(title = 'Data Communication Notes', content = SAMPLE_MARKDOWN): Manuscript {
+function createDefaultManuscript(
+  title = 'Data Communication Notes',
+  content = SAMPLE_MARKDOWN,
+  titleLocked = true
+): Manuscript {
   return {
     id: makeId(),
     title,
+    titleLocked,
     content,
     direction: 'auto',
     updatedAt: Date.now(),
@@ -66,6 +72,7 @@ function createArabicSampleManuscript(): Manuscript {
   return {
     id: makeId(),
     title: 'ملخص شبكات الحاسوب',
+    titleLocked: true,
     content: SAMPLE_MARKDOWN_AR,
     direction: 'auto',
     updatedAt: Date.now() - 60_000,
@@ -288,10 +295,12 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
     },
 
     createManuscript: (title, content, meta) => {
-      const m = createDefaultManuscript(
-        title ?? (getState().uiLanguage === 'ar' ? 'مستند جديد' : 'Untitled manuscript'),
-        content ?? ''
-      );
+      const nextContent = content ?? '';
+      const hasExplicitTitle = title !== undefined && title.trim().length > 0;
+      const derivedTitle = hasExplicitTitle
+        ? title!.trim()
+        : deriveTitleFromContent(nextContent);
+      const m = createDefaultManuscript(derivedTitle, nextContent, hasExplicitTitle);
       if (meta?.sourceType) m.sourceType = meta.sourceType;
       if (meta?.sourceFileName) m.sourceFileName = meta.sourceFileName;
       setState((s) => ({
@@ -310,7 +319,8 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
       const copy: Manuscript = {
         ...orig,
         id: makeId(),
-        title: `${orig.title} (copy)`,
+        title: orig.title ? `${orig.title} (copy)` : '',
+        titleLocked: orig.title ? true : false,
         updatedAt: Date.now(),
         seed: Math.floor(Math.random() * 1_000_000),
       };
@@ -337,7 +347,12 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
       schedulePersist(getState);
     },
 
-    updateActiveTitle: (title) => mutateActive((m) => ({ ...m, title })),
+    updateActiveTitle: (title) =>
+      mutateActive((m) => ({
+        ...m,
+        title,
+        titleLocked: title.trim().length > 0,
+      })),
     markActiveSource: (meta) =>
       mutateActive((m) => ({
         ...m,
@@ -352,7 +367,11 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
         historyPast: [...s.historyPast.slice(-29), prev],
         historyFuture: [],
       }));
-      mutateActive((m) => ({ ...m, content }));
+      mutateActive((m) => ({
+        ...m,
+        content,
+        title: resolveAutoTitle(m, content),
+      }));
     },
     undoContent: () => {
       const s = getState();
@@ -363,7 +382,11 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
         historyPast: s.historyPast.slice(0, -1),
         historyFuture: [current, ...s.historyFuture.slice(0, 29)],
       });
-      mutateActive((m) => ({ ...m, content: previous }));
+      mutateActive((m) => ({
+        ...m,
+        content: previous,
+        title: resolveAutoTitle(m, previous),
+      }));
     },
     redoContent: () => {
       const s = getState();
@@ -374,7 +397,11 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
         historyPast: [...s.historyPast.slice(-29), current],
         historyFuture: s.historyFuture.slice(1),
       });
-      mutateActive((m) => ({ ...m, content: next }));
+      mutateActive((m) => ({
+        ...m,
+        content: next,
+        title: resolveAutoTitle(m, next),
+      }));
     },
     rewriteSeed: () =>
       mutateActive((m) => ({ ...m, seed: Math.floor(Math.random() * 1_000_000) })),
