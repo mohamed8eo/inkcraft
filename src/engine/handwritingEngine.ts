@@ -13,6 +13,11 @@ import {
   type CustomMockupPageGrids,
 } from './lineDetector';
 import { findSecondaryFace, resolveWordFace } from './faceResolver';
+import {
+  drawWarpedImageToQuad,
+  isIdentityQuad,
+  mirrorQuadHorizontally,
+} from './quadWarp';
 import { computeFatigueSample } from './realismCurve';
 import { parseMarkdownToBlocks, spansToPlainText, type DocBlock, type StyledSpan } from './markdownParser';
 import {
@@ -1284,7 +1289,24 @@ export async function renderPageToCanvas(
       mainCtx.filter = `blur(${blurPx}px) contrast(${contrastVal}) brightness(${brightnessLift})`;
     }
     mainCtx.globalAlpha = inkAlpha;
-    mainCtx.drawImage(lowCanvas, 0, 0, W, H);
+    const rawQuad = savedCustomMockup
+      ? savedCustomMockup.leftPhotoDataUrl &&
+        ((page.direction === 'ltr' ? page.pageIndex % 2 === 1 : page.pageIndex % 2 === 0) !==
+          Boolean(savedCustomMockup.swapSides))
+        ? savedCustomMockup.leftQuad ?? savedCustomMockup.rightQuad
+        : savedCustomMockup.rightQuad
+      : undefined;
+    const activeQuad = rawQuad
+      ? flipX
+        ? mirrorQuadHorizontally(rawQuad)
+        : rawQuad
+      : null;
+
+    if (activeQuad && !isIdentityQuad(activeQuad)) {
+      drawWarpedImageToQuad(mainCtx, lowCanvas, activeQuad, W, H, 14);
+    } else {
+      mainCtx.drawImage(lowCanvas, 0, 0, W, H);
+    }
     if (canFilter) {
       mainCtx.filter = 'none';
     }

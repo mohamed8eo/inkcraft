@@ -41,6 +41,10 @@ import {
   evalRuledLineSlope,
   evalRuledLineY,
 } from '../engine/lineDetector';
+import {
+  clampQuadPoint,
+  defaultPerspectiveQuad,
+} from '../engine/quadWarp';
 import { createSeededRng } from '../engine/prng';
 import { useStudioStore } from '../store/useStudioStore';
 import type {
@@ -50,6 +54,7 @@ import type {
   HandwritingFace,
   PaperBounds,
   PaperLineGrid,
+  PerspectiveQuad,
   PhotoLightingProfile,
 } from '../types/studio';
 
@@ -422,6 +427,9 @@ const MockupAnalysisPreview: React.FC<{
   margins: { top: number; right: number; bottom: number; left: number };
   label: string;
   uiLanguage: 'en' | 'ar';
+  quad?: PerspectiveQuad | null;
+  showQuadHandles?: boolean;
+  onQuadChange?: (next: PerspectiveQuad) => void;
 }> = ({
   photoDataUrl,
   isLined,
@@ -432,8 +440,26 @@ const MockupAnalysisPreview: React.FC<{
   margins,
   label,
   uiLanguage,
+  quad,
+  showQuadHandles,
+  onQuadChange,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const dragCornerRef = useRef<keyof PerspectiveQuad | null>(null);
+
+  const handleQuadPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragCornerRef.current || !wrapRef.current || !onQuadChange || !quad) return;
+    const rect = wrapRef.current.getBoundingClientRect();
+    const nextPt = clampQuadPoint({
+      x: (e.clientX - rect.left) / rect.width,
+      y: (e.clientY - rect.top) / rect.height,
+    });
+    onQuadChange({
+      ...quad,
+      [dragCornerRef.current]: nextPt,
+    });
+  };
 
   useEffect(() => {
     let active = true;
@@ -572,8 +598,52 @@ const MockupAnalysisPreview: React.FC<{
 
   return (
     <div className="flex flex-col items-center gap-1.5">
-      <div className="overflow-hidden rounded-xl border-2 border-[#1e242b] bg-white shadow-[3px_3px_0px_#1e242b]">
+      <div
+        ref={wrapRef}
+        onPointerMove={handleQuadPointerMove}
+        onPointerUp={() => {
+          dragCornerRef.current = null;
+        }}
+        onPointerLeave={() => {
+          dragCornerRef.current = null;
+        }}
+        className="relative overflow-hidden rounded-xl border-2 border-[#1e242b] bg-white shadow-[3px_3px_0px_#1e242b] select-none"
+      >
         <canvas ref={canvasRef} width={250} height={354} className="block h-[240px] w-auto sm:h-[290px]" />
+        {showQuadHandles && quad && onQuadChange && (
+          <>
+            <svg
+              viewBox="0 0 100 100"
+              preserveAspectRatio="none"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+              aria-hidden="true"
+            >
+              <polygon
+                points={`${quad.tl.x * 100},${quad.tl.y * 100} ${quad.tr.x * 100},${quad.tr.y * 100} ${quad.br.x * 100},${quad.br.y * 100} ${quad.bl.x * 100},${quad.bl.y * 100}`}
+                fill="rgba(35, 71, 168, 0.12)"
+                stroke="#2347a8"
+                strokeWidth="1.4"
+                strokeDasharray="3 2"
+              />
+            </svg>
+            {(['tl', 'tr', 'br', 'bl'] as const).map((key) => {
+              const pt = quad[key];
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    dragCornerRef.current = key;
+                  }}
+                  aria-label={`Drag ${key.toUpperCase()} corner`}
+                  className="absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#1e242b] bg-[#ecd66d] shadow cursor-move touch-none"
+                  style={{ left: `${pt.x * 100}%`, top: `${pt.y * 100}%` }}
+                />
+              );
+            })}
+          </>
+        )}
       </div>
       <span className="text-[11px] font-bold text-[#5c636d]">{label}</span>
     </div>
@@ -675,6 +745,9 @@ export const CustomStudioModal: React.FC = () => {
   const [leftGrid, setLeftGrid] = useState<PaperLineGrid | null>(null);
   const [rightBounds, setRightBounds] = useState<PaperBounds | null>(null);
   const [leftBounds, setLeftBounds] = useState<PaperBounds | null>(null);
+  const [rightQuad, setRightQuad] = useState<PerspectiveQuad | null>(null);
+  const [leftQuad, setLeftQuad] = useState<PerspectiveQuad | null>(null);
+  const [showQuadHandles, setShowQuadHandles] = useState(false);
   const [rightLighting, setRightLighting] = useState<PhotoLightingProfile | null>(null);
   const [leftLighting, setLeftLighting] = useState<PhotoLightingProfile | null>(null);
   const [lineOffsetPx, setLineOffsetPx] = useState(0);
@@ -778,6 +851,9 @@ export const CustomStudioModal: React.FC = () => {
     setLeftGrid(null);
     setRightBounds(null);
     setLeftBounds(null);
+    setRightQuad(null);
+    setLeftQuad(null);
+    setShowQuadHandles(false);
     setRightLighting(null);
     setLeftLighting(null);
     setLineOffsetPx(0);
@@ -797,6 +873,9 @@ export const CustomStudioModal: React.FC = () => {
     setSwapSides(Boolean(m.swapSides));
     setRightBounds(m.rightPaperBounds ?? null);
     setLeftBounds(m.leftPaperBounds ?? null);
+    setRightQuad(m.rightQuad ?? null);
+    setLeftQuad(m.leftQuad ?? null);
+    setShowQuadHandles(Boolean(m.rightQuad || m.leftQuad));
     setRightLighting(m.rightLighting ?? null);
     setLeftLighting(m.leftLighting ?? null);
     setLineOffsetPx(m.lineOffsetPx ?? 0);
@@ -861,6 +940,8 @@ export const CustomStudioModal: React.FC = () => {
       leftLineGrid: isLined ? leftGrid : null,
       rightPaperBounds: rightBounds,
       leftPaperBounds: leftBounds,
+      rightQuad: showQuadHandles ? rightQuad : null,
+      leftQuad: showQuadHandles ? leftQuad : null,
       rightLighting,
       leftLighting,
       margins: pageMargins,
@@ -1378,6 +1459,52 @@ export const CustomStudioModal: React.FC = () => {
                     </div>
                   )}
 
+                  {/* Perspective 4-Corner Quad Warp */}
+                  {rightPhoto && (
+                    <div className="space-y-2 border-t border-[#1e242b]/15 pt-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-extrabold text-[#1b2026]">
+                          {t(uiLanguage, 'quadWarpTitle')}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = !showQuadHandles;
+                              setShowQuadHandles(next);
+                              if (next) {
+                                if (!rightQuad) setRightQuad(defaultPerspectiveQuad(rightBounds));
+                                if (leftPhoto && !leftQuad) setLeftQuad(defaultPerspectiveQuad(leftBounds));
+                              }
+                            }}
+                            className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold cursor-pointer ${
+                              showQuadHandles
+                                ? 'border-[#1e242b] bg-[#ecd66d] text-[#1b2026]'
+                                : 'border-[#1e242b]/30 bg-white text-[#5c636d]'
+                            }`}
+                          >
+                            {showQuadHandles ? t(uiLanguage, 'quadWarpOn') : t(uiLanguage, 'quadWarpOff')}
+                          </button>
+                          {showQuadHandles && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRightQuad(defaultPerspectiveQuad(rightBounds));
+                                if (leftPhoto) setLeftQuad(defaultPerspectiveQuad(leftBounds));
+                              }}
+                              className="rounded-lg border border-[#1e242b]/30 bg-white px-2 py-0.5 text-[10.5px] font-bold text-[#2347a8] cursor-pointer hover:border-[#1e242b]"
+                            >
+                              {t(uiLanguage, 'quadWarpReset')}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-[10.5px] leading-snug text-[#5c636d]">
+                        {t(uiLanguage, 'quadWarpDesc')}
+                      </p>
+                    </div>
+                  )}
+
                   {/* Margin Sliders */}
                   <div className="space-y-2 border-t border-[#1e242b]/15 pt-3">
                     <div className="text-xs font-extrabold text-[#1b2026]">
@@ -1431,6 +1558,14 @@ export const CustomStudioModal: React.FC = () => {
                             inkBlendStrength={inkBlendStrength}
                             margins={pageMargins}
                             uiLanguage={uiLanguage}
+                            quad={
+                              showQuadHandles
+                                ? (swapSides ? rightQuad : leftQuad) ??
+                                  defaultPerspectiveQuad(swapSides ? rightBounds : leftBounds)
+                                : null
+                            }
+                            showQuadHandles={showQuadHandles}
+                            onQuadChange={swapSides ? setRightQuad : setLeftQuad}
                             label={`Left · ${
                               isLined && (swapSides ? adjustedRightGrid : adjustedLeftGrid)
                                 ? `${(swapSides ? adjustedRightGrid : adjustedLeftGrid)!.lines.length} ${t(uiLanguage, 'customDetectedLines')}`
@@ -1447,6 +1582,14 @@ export const CustomStudioModal: React.FC = () => {
                           inkBlendStrength={inkBlendStrength}
                           margins={pageMargins}
                           uiLanguage={uiLanguage}
+                          quad={
+                            showQuadHandles
+                              ? (swapSides && leftPhoto ? leftQuad : rightQuad) ??
+                                defaultPerspectiveQuad(swapSides && leftPhoto ? leftBounds : rightBounds)
+                              : null
+                          }
+                          showQuadHandles={showQuadHandles}
+                          onQuadChange={swapSides && leftPhoto ? setLeftQuad : setRightQuad}
                           label={`Right · ${
                             isLined && (swapSides && leftPhoto ? adjustedLeftGrid : adjustedRightGrid)
                               ? `${(swapSides && leftPhoto ? adjustedLeftGrid : adjustedRightGrid)!.lines.length} ${t(uiLanguage, 'customDetectedLines')}`

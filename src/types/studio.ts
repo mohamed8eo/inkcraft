@@ -46,6 +46,19 @@ export interface PaperBounds {
   left: number;
 }
 
+export interface QuadPoint {
+  /** Normalized 0..1 coordinate inside canonical 840x1188 page space */
+  x: number;
+  y: number;
+}
+
+export interface PerspectiveQuad {
+  tl: QuadPoint;
+  tr: QuadPoint;
+  br: QuadPoint;
+  bl: QuadPoint;
+}
+
 export interface PhotoLightingProfile {
   /** Mean luminance of the paper surface (0..255) */
   meanLum: number;
@@ -78,6 +91,9 @@ export interface CustomMockup {
   /** Detected paper sheet interior bounds for ink clipping (0..1 fractions) */
   rightPaperBounds?: PaperBounds | null;
   leftPaperBounds?: PaperBounds | null;
+  /** Optional 4-corner perspective warp quads (0..1 normalized) for angled notebook photos */
+  rightQuad?: PerspectiveQuad | null;
+  leftQuad?: PerspectiveQuad | null;
   /** Detected photo lighting profile for adaptive ink blending */
   rightLighting?: PhotoLightingProfile | null;
   leftLighting?: PhotoLightingProfile | null;
