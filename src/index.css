@@ -358,20 +358,24 @@ input[type='range'].studio-slider::-moz-range-thumb {
   box-shadow: 1px 1px 0px #1e242b;
 }
 
-/* Hero SVG hand-drawn underline */
+/* Hero SVG hand-drawn underline (GPU-composited transform instead of stroke-dashoffset) */
 @keyframes inkcraft-draw-underline {
   from {
-    stroke-dashoffset: 1;
+    transform: scaleX(0);
   }
   to {
-    stroke-dashoffset: 0;
+    transform: scaleX(1);
   }
 }
 
 .hero-underline-path {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 0;
+  transform-origin: left center;
+  will-change: transform;
   animation: inkcraft-draw-underline 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+
+[dir='rtl'] .hero-underline-path {
+  transform-origin: right center;
 }
 
 /* Subtle ink caret during one-shot hero write-on */
@@ -429,7 +433,7 @@ input[type='range'].studio-slider::-moz-range-thumb {
     animation: none;
   }
   .hero-underline-path {
-    stroke-dashoffset: 0;
+    transform: scaleX(1);
   }
   .hero-notebook-card,
   .hero-pill,

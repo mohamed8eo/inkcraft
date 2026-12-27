@@ -111,7 +111,7 @@ export const HeroSection: React.FC = () => {
                 aria-hidden="true"
                 viewBox="0 0 220 16"
                 preserveAspectRatio="none"
-                className="pointer-events-none absolute -left-1 -right-1 -bottom-1.5 h-3.5 w-[calc(100%+0.5rem)] -z-10 overflow-visible"
+                className="hero-underline-path pointer-events-none absolute -left-1 -right-1 -bottom-1.5 h-3.5 w-[calc(100%+0.5rem)] -z-10 overflow-visible"
               >
                 <path
                   d="M4 11 C 48 5, 118 4, 216 9"
@@ -119,8 +119,6 @@ export const HeroSection: React.FC = () => {
                   stroke="#ecd66d"
                   strokeWidth="9"
                   strokeLinecap="round"
-                  pathLength="1"
-                  className="hero-underline-path"
                 />
               </svg>
             </span>{' '}
