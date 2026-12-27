@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   deriveTitleFromContent,
   deriveTitleFromPdfFilename,
+  getManuscriptExcerpt,
   isDefaultManuscriptTitle,
   resolveAutoTitle,
 } from '../titleHelper';
@@ -99,5 +100,30 @@ describe('resolveAutoTitle', () => {
         '# Extracted heading'
       )
     ).toBe('Chapter 2');
+  });
+});
+
+describe('getManuscriptExcerpt', () => {
+  it('strips Markdown table pipes and separator rows into clean text', () => {
+    const md = [
+      '# Schedule',
+      '| Day | Topic |',
+      '| --- | :---: |',
+      '| Mon | Networks |',
+      '| Tue | Compilers |',
+    ].join('\n');
+    expect(getManuscriptExcerpt(md)).toBe(
+      'Schedule\nDay · Topic\nMon · Networks\nTue · Compilers'
+    );
+  });
+
+  it('strips Inkcraft custom tags, rules, highlights, and HTML tags', () => {
+    const md = '---\n---page---\n[[signature]]\n<u>Hello</u> ==world== [[date:DD/MM/YYYY]]\n- [x] Done';
+    expect(getManuscriptExcerpt(md)).toBe('Hello world\n• Done');
+  });
+
+  it('handles Arabic RTL tables and headings cleanly', () => {
+    const md = '## جدول المذاكرة\n| المادة | الساعة |\n| --- | --- |\n| فيزياء | 5:00 |';
+    expect(getManuscriptExcerpt(md)).toBe('جدول المذاكرة\nالمادة · الساعة\nفيزياء · 5:00');
   });
 });

@@ -99,3 +99,62 @@ export function resolveAutoTitle(manuscript: AutoTitleTarget, nextContent: strin
   }
   return deriveTitleFromContent(nextContent);
 }
+
+/**
+ * Produces a clean, readable plain-text excerpt for Library preview cards.
+ * Strips Markdown formatting, table pipe syntax/separator rows, code fences,
+ * horizontal rules, and Inkcraft custom tags (`---page---`, `[[signature]]`, `[[date]]`).
+ */
+export function getManuscriptExcerpt(content: string, maxLength = 220): string {
+  const lines = content.split(/\r?\n/);
+  const cleanedLines: string[] = [];
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+
+    // Skip structural-only lines, page breaks, code fences, rules, and signature stamps
+    if (/^(?:---page---|[-*_]{3,}|```.*|\~\~\~.*)$/i.test(trimmed)) continue;
+    if (/^\[\[\s*signature\s*\]\]$/i.test(trimmed)) continue;
+    // Skip Markdown table alignment/separator rows (e.g. | --- | :---: | ---: |)
+    if (/^\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?$/.test(trimmed)) continue;
+
+    let line = trimmed;
+
+    // Convert Markdown table data rows into clean readable text without pipes
+    if (line.includes('|') && (line.startsWith('|') || line.endsWith('|') || (line.match(/\|/g)?.length ?? 0) >= 2)) {
+      const cells = line
+        .replace(/^\|/, '')
+        .replace(/\|$/, '')
+        .split('|')
+        .map((c) => c.trim())
+        .filter(Boolean);
+      if (cells.length === 0) continue;
+      line = cells.join(' · ');
+    }
+
+    line = line
+      // Leading Markdown block markers
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/^(?:>\s*)+/, '')
+      .replace(/^[-*+]\s+\[[ xX]\]\s+/, '• ')
+      // Inkcraft inline date tags -> strip or show short format placeholder cleanly
+      .replace(/\[\[\s*date(?::[^\]]+)?\s*\]\]/gi, '')
+      // Simple inline HTML tags (e.g. <u>...</u>)
+      .replace(/<\/?[a-zA-Z][^>]*>/g, '')
+      // Markdown links: [label](url) -> label
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      // Inline emphasis / highlight / strike / code markers
+      .replace(/(\*\*|__|~~|==|`)/g, '')
+      .replace(/(^|\s)\*(\S)/g, '$1$2')
+      .replace(/(\S)\*(\s|$)/g, '$1$2')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    if (line) {
+      cleanedLines.push(line);
+    }
+  }
+
+  return cleanedLines.join('\n').trim().slice(0, maxLength);
+}

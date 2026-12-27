@@ -111,6 +111,7 @@ export interface StudioActions {
   ) => void;
   duplicateManuscript: (id: string) => void;
   deleteManuscript: (id: string) => void;
+  restoreManuscript: (manuscript: Manuscript, index?: number) => void;
   updateActiveTitle: (title: string) => void;
   updateActiveContent: (content: string) => void;
   markActiveSource: (meta: { sourceType: 'note' | 'pdf'; sourceFileName?: string }) => void;
@@ -340,6 +341,23 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
         return {
           manuscripts: remaining,
           activeId: s.activeId === id ? remaining[0].id : s.activeId,
+          currentPage: 1,
+          isSaved: false,
+        };
+      });
+      schedulePersist(getState);
+    },
+
+    restoreManuscript: (manuscript, index) => {
+      setState((s) => {
+        if (s.manuscripts.some((m) => m.id === manuscript.id)) return s;
+        const next = [...s.manuscripts];
+        const insertAt =
+          typeof index === 'number' && index >= 0 && index <= next.length ? index : 0;
+        next.splice(insertAt, 0, manuscript);
+        return {
+          manuscripts: next,
+          activeId: manuscript.id,
           currentPage: 1,
           isSaved: false,
         };
