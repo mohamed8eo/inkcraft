@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
-import { Download, Eye, Loader2, PenLine, SlidersHorizontal } from 'lucide-react';
+import { Download, Eye, PenLine, SlidersHorizontal } from 'lucide-react';
 import { Analytics } from '@vercel/analytics/react';
 import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { CustomStudioModal } from './components/CustomStudioModal';
@@ -184,17 +184,7 @@ export function App() {
         <Routes>
           <Route
             path="/"
-            element={
-              user ? (
-                <Navigate to="/home" replace />
-              ) : !authChecked ? (
-                <div className="min-h-screen flex items-center justify-center">
-                  <Loader2 className="h-6 w-6 animate-spin text-[#1b2026]" />
-                </div>
-              ) : (
-                <LandingPage />
-              )
-            }
+            element={user ? <Navigate to="/home" replace /> : <LandingPage />}
           />
           <Route path="/home" element={<HomePage authChecked={authChecked} />} />
           <Route path="/studio" element={<StudioWorkspace />} />

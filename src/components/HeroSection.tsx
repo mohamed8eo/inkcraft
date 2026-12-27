@@ -8,7 +8,6 @@ import { useStudioStore } from '../store/useStudioStore';
 const HERO_MAX_LENGTH = 140;
 const HERO_FACE_IDS = ['caveat', 'kalam', 'aref-ruqaa', 'playpen-sans-arabic'] as const;
 const ARABIC_CHAR_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/;
-const WRITE_ON_DURATION_MS = 1050;
 
 function hasArabicText(value: string): boolean {
   return ARABIC_CHAR_RE.test(value);
@@ -53,46 +52,9 @@ export const HeroSection: React.FC = () => {
     }
   }, [isAr]);
 
-  // One short write-on animation on initial load; stops on typing & skips for reduced motion
+  // Keep prerendered hero text immediately stable (avoids flash & inline caret layout shifts)
   useEffect(() => {
-    if (userEditedRef.current) return;
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) {
-      setWriteOnCount(null);
-      return;
-    }
-
-    const fullText = defaultSample;
-    const total = fullText.length;
-    if (total === 0) return;
-
-    const start = performance.now();
-    let rafId = 0;
-
-    const step = (now: number) => {
-      if (userEditedRef.current) {
-        setWriteOnCount(null);
-        return;
-      }
-      const elapsed = now - start;
-      const progress = Math.min(1, elapsed / WRITE_ON_DURATION_MS);
-      const nextCount = Math.max(1, Math.round(progress * total));
-      setWriteOnCount(nextCount);
-      if (progress < 1) {
-        rafId = window.requestAnimationFrame(step);
-      } else {
-        setWriteOnCount(null);
-      }
-    };
-
-    setWriteOnCount(1);
-    rafId = window.requestAnimationFrame(step);
-
-    return () => {
-      window.cancelAnimationFrame(rafId);
-    };
+    setWriteOnCount(null);
   }, [defaultSample]);
 
   const rawText = typedText ?? defaultSample;
