@@ -3,7 +3,13 @@ import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Copy, Download, FileImage, FileText, FolderArchive, Lock, Plus, Trash2, X } from 'lucide-react';
 import { t } from '../data/i18n';
-import { exportAllPagesPdf, exportAllPagesZip, exportSinglePagePng } from '../engine/exporter';
+import {
+  exportAllPagesPdf,
+  exportAllPagesZip,
+  exportAllSpreadsPdf,
+  exportAllSpreadsZip,
+  exportSinglePagePng,
+} from '../engine/exporter';
 import {
   checkRateLimit,
   formatWaitTime,
@@ -140,6 +146,7 @@ export const ExportModal: React.FC = () => {
   const markActiveExported = useStudioStore((s) => s.markActiveExported);
 
   const [scale, setScale] = useState(2);
+  const [asSpread, setAsSpread] = useState(false);
   const [busy, setBusy] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [progress, setProgress] = useState<{ cur: number; total: number } | null>(null);
@@ -213,9 +220,17 @@ export const ExportModal: React.FC = () => {
       if (kind === 'png') {
         await exportSinglePagePng(active, face, currentPage - 1, scale);
       } else if (kind === 'zip') {
-        await exportAllPagesZip(active, face, scale, (cur, total) => setProgress({ cur, total }));
+        if (asSpread) {
+          await exportAllSpreadsZip(active, face, Math.min(scale, 2), (cur, total) => setProgress({ cur, total }));
+        } else {
+          await exportAllPagesZip(active, face, scale, (cur, total) => setProgress({ cur, total }));
+        }
       } else {
-        await exportAllPagesPdf(active, face, scale, (cur, total) => setProgress({ cur, total }));
+        if (asSpread) {
+          await exportAllSpreadsPdf(active, face, Math.min(scale, 2), (cur, total) => setProgress({ cur, total }));
+        } else {
+          await exportAllPagesPdf(active, face, scale, (cur, total) => setProgress({ cur, total }));
+        }
       }
       markActiveExported();
       setOpen(false);
@@ -284,6 +299,37 @@ export const ExportModal: React.FC = () => {
                     {opt.label}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* Single pages vs Open-book spreads */}
+            <div className="space-y-1.5">
+              <div className="text-xs font-bold">{t(uiLanguage, 'exportLayout')}</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setAsSpread(false)}
+                  className={`rounded-xl border-2 px-2 py-2 text-[11px] font-bold transition-all cursor-pointer ${
+                    !asSpread
+                      ? 'border-[#1e242b] bg-[#ecd66d] shadow-[2px_2px_0px_#1e242b]'
+                      : 'border-[#1e242b]/25 bg-white hover:border-[#1e242b]'
+                  }`}
+                >
+                  {t(uiLanguage, 'exportLayoutSingle')}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setAsSpread(true)}
+                  className={`rounded-xl border-2 px-2 py-2 text-[11px] font-bold transition-all cursor-pointer ${
+                    asSpread
+                      ? 'border-[#1e242b] bg-[#ecd66d] shadow-[2px_2px_0px_#1e242b]'
+                      : 'border-[#1e242b]/25 bg-white hover:border-[#1e242b]'
+                  }`}
+                >
+                  {t(uiLanguage, 'exportLayoutSpread')}
+                </button>
               </div>
             </div>
 

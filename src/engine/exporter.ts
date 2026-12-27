@@ -3,6 +3,7 @@ import { PDFDocument } from 'pdf-lib';
 import { useStudioStore } from '../store/useStudioStore';
 import type { HandwritingFace, Manuscript, PaperLineGrid } from '../types/studio';
 import { paginateManuscript, renderPageToCanvas } from './handwritingEngine';
+import { buildSpreadPairs, renderSpreadToCanvas } from './spreadCompositor';
 import {
   applyLineGridAdjustments,
   detectRuledLinesFromImage,
@@ -147,4 +148,62 @@ export async function exportAllPagesPdf(
   const pdfBytes = await pdfDoc.save();
   const outBlob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
   triggerDownload(outBlob, `${safeFilename(manuscript.title)}.pdf`);
+}
+
+export async function exportAllSpreadsZip(
+  manuscript: Manuscript,
+  face: HandwritingFace,
+  scale = 1.5,
+  onProgress?: (current: number, total: number) => void
+): Promise<void> {
+  const measure = document.createElement('canvas').getContext('2d')!;
+  const customGrid = await resolveCustomLineGrid(manuscript);
+  const pages = paginateManuscript(manuscript, face, measure, customGrid);
+  const direction = pages[0]?.direction ?? 'ltr';
+  const spreads = buildSpreadPairs(pages.length, direction);
+  const zip = new JSZip();
+  const canvas = document.createElement('canvas');
+
+  for (let i = 0; i < spreads.length; i++) {
+    onProgress?.(i + 1, spreads.length);
+    await renderSpreadToCanvas(canvas, spreads[i], pages, manuscript, face, pages.length, scale);
+    const blob = await canvasToBlob(canvas);
+    zip.file(`spread-${String(i + 1).padStart(2, '0')}.png`, blob);
+  }
+
+  const zipBlob = await zip.generateAsync({ type: 'blob' });
+  triggerDownload(zipBlob, `${safeFilename(manuscript.title)}-spreads.zip`);
+}
+
+export async function exportAllSpreadsPdf(
+  manuscript: Manuscript,
+  face: HandwritingFace,
+  scale = 1.5,
+  onProgress?: (current: number, total: number) => void
+): Promise<void> {
+  const measure = document.createElement('canvas').getContext('2d')!;
+  const customGrid = await resolveCustomLineGrid(manuscript);
+  const pages = paginateManuscript(manuscript, face, measure, customGrid);
+  const direction = pages[0]?.direction ?? 'ltr';
+  const spreads = buildSpreadPairs(pages.length, direction);
+  const pdfDoc = await PDFDocument.create();
+  const canvas = document.createElement('canvas');
+
+  // Landscape A3 open-book spread dimensions in PDF points
+  const SPREAD_W = 1190.55;
+  const SPREAD_H = 841.89;
+
+  for (let i = 0; i < spreads.length; i++) {
+    onProgress?.(i + 1, spreads.length);
+    await renderSpreadToCanvas(canvas, spreads[i], pages, manuscript, face, pages.length, scale);
+    const blob = await canvasToBlob(canvas, 'image/jpeg', 0.92);
+    const bytes = await blob.arrayBuffer();
+    const img = await pdfDoc.embedJpg(bytes);
+    const page = pdfDoc.addPage([SPREAD_W, SPREAD_H]);
+    page.drawImage(img, { x: 0, y: 0, width: SPREAD_W, height: SPREAD_H });
+  }
+
+  const pdfBytes = await pdfDoc.save();
+  const outBlob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
+  triggerDownload(outBlob, `${safeFilename(manuscript.title)}-spreads.pdf`);
 }

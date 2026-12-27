@@ -482,6 +482,54 @@ export const InspectorPanel: React.FC = () => {
               </div>
 
               <div className="border-t border-[#1e242b]/15 pt-3 space-y-2.5">
+                {/* Optional Bilingual Paired Face */}
+                <div className="rounded-xl border border-[#1e242b]/20 bg-[#f7f5f0]/80 p-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="secondary-face-select"
+                      className="text-[11px] font-bold text-[#1b2026]"
+                    >
+                      {t(uiLanguage, 'pairedFaceLabel')}
+                    </label>
+                    {active.typography.secondaryFaceId && (
+                      <button
+                        type="button"
+                        onClick={() => updateTypography({ secondaryFaceId: undefined })}
+                        className="text-[10.5px] font-bold text-[#2347a8] hover:underline cursor-pointer"
+                      >
+                        {t(uiLanguage, 'reset')}
+                      </button>
+                    )}
+                  </div>
+                  <select
+                    id="secondary-face-select"
+                    value={active.typography.secondaryFaceId ?? ''}
+                    onChange={(e) =>
+                      updateTypography({ secondaryFaceId: e.target.value || undefined })
+                    }
+                    className="w-full rounded-lg border border-[#1e242b]/30 bg-white px-2 py-1.5 text-[11.5px] font-semibold outline-none focus:border-[#1e242b]"
+                  >
+                    <option value="">{t(uiLanguage, 'pairedFaceNone')}</option>
+                    {allFaces
+                      .filter((f) => {
+                        if (f.id === activeFace.id) return false;
+                        if (activeFace.script === 'latin') return f.script !== 'latin';
+                        if (activeFace.script === 'arabic') return f.script !== 'arabic';
+                        return true;
+                      })
+                      .map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.name} ({f.script === 'arabic' ? 'AR' : f.script === 'latin' ? 'EN' : 'EN+AR'})
+                        </option>
+                      ))}
+                  </select>
+                  <p className="text-[10.5px] leading-snug text-[#5c636d]">
+                    {activeFace.glyphSet
+                      ? t(uiLanguage, 'glyphArabicFallbackNote')
+                      : t(uiLanguage, 'pairedFaceHint')}
+                  </p>
+                </div>
+
                 {/* Search & filter row */}
                 <div className="flex items-center gap-1.5">
                   <div className="relative flex-1 min-w-0">
@@ -964,6 +1012,25 @@ export const InspectorPanel: React.FC = () => {
                   max={1}
                   step={0.02}
                   onChange={(v) => setRealismMasterLevel(v)}
+                />
+              </div>
+
+              <div className="space-y-1.5 border-t border-[#1e242b]/15 pt-3">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span>{t(uiLanguage, 'fatigue')}</span>
+                  <span className="text-[#245c43]">
+                    {Math.round((active.realism.fatigue ?? 0) * 100)}%
+                  </span>
+                </div>
+                <p className="text-[11px] leading-snug text-[#5c636d]">
+                  {t(uiLanguage, 'fatigueDesc')}
+                </p>
+                <StudioSlider
+                  value={active.realism.fatigue ?? 0}
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  onChange={(v) => updateRealism({ fatigue: v })}
                 />
               </div>
 

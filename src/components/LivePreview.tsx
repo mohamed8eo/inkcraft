@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -22,6 +23,12 @@ import {
   renderPageToCanvas,
   type PaginatedPage,
 } from '../engine/handwritingEngine';
+import {
+  buildSpreadPairs,
+  findSpreadIndexForPage,
+  formatSpreadLabel,
+  renderSpreadToCanvas,
+} from '../engine/spreadCompositor';
 import { getMarginBoxPx, loadImageCached } from '../engine/paperRenderer';
 import {
   applyLineGridAdjustments,
@@ -54,6 +61,7 @@ export const LivePreview: React.FC = () => {
   const [customLineGrid, setCustomLineGrid] = useState<PaperLineGrid | CustomMockupPageGrids | null>(null);
   const [downloadingOne, setDownloadingOne] = useState(false);
   const [flipTick, setFlipTick] = useState(0);
+  const [spreadMode, setSpreadMode] = useState(false);
   const renderTokenRef = useRef(0);
 
   const face = useMemo(() => {
@@ -158,6 +166,17 @@ export const LivePreview: React.FC = () => {
 
   const safeIndex = Math.max(0, Math.min(currentPage - 1, pages.length - 1));
   const activePage = pages[safeIndex];
+  const spreadDirection = activePage?.direction ?? 'ltr';
+  const spreads = useMemo(
+    () => buildSpreadPairs(pages.length, spreadDirection),
+    [pages.length, spreadDirection]
+  );
+  const activeSpreadIdx = useMemo(
+    () => findSpreadIndexForPage(spreads, safeIndex),
+    [spreads, safeIndex]
+  );
+  const activeSpread = spreads[activeSpreadIdx];
+  const signatureDataUrl = useStudioStore((s) => s.signatureDataUrl);
 
   // Keyboard shortcuts: Left/Right arrow keys flip pages (when not editing text)
   useEffect(() => {
@@ -206,7 +225,7 @@ export const LivePreview: React.FC = () => {
     setFlipTick((n) => n + 1);
   }, [safeIndex, active.seed]);
 
-  // Render active page to Canvas 2D with cancellation guard for stale async renders
+  // Render active page (or two-page open-book spread) to Canvas 2D with cancellation guard
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || !activePage) return;
@@ -215,7 +234,20 @@ export const LivePreview: React.FC = () => {
 
     // Draw immediately into an offscreen buffer, then blit atomically to avoid flicker/blank frames
     const offscreen = document.createElement('canvas');
-    renderPageToCanvas(offscreen, activePage, active, face, pages.length, dpr)
+    const renderPromise =
+      spreadMode && activeSpread
+        ? renderSpreadToCanvas(
+            offscreen,
+            activeSpread,
+            pages,
+            active,
+            face,
+            pages.length,
+            Math.min(dpr, 1.5)
+          )
+        : renderPageToCanvas(offscreen, activePage, active, face, pages.length, dpr);
+
+    renderPromise
       .then(() => {
         if (renderTokenRef.current !== token) return;
         const target = canvasRef.current;
@@ -231,7 +263,7 @@ export const LivePreview: React.FC = () => {
         }
       })
       .catch(() => {});
-  }, [activePage, active, face, pages.length, fontsVersion]);
+  }, [activePage, activeSpread, spreadMode, pages, active, face, fontsVersion, signatureDataUrl]);
 
   // Primary ink color quick dots
   const quickInks = INK_COLORS.filter((c) => c.isPrimary);
@@ -322,6 +354,28 @@ export const LivePreview: React.FC = () => {
               <Shuffle className="h-3.5 w-3.5" />
               <span className="hidden md:inline">{t(uiLanguage, 'rewrite')}</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setSpreadMode((v) => {
+                  const next = !v;
+                  if (next && active.margins.showHandles) {
+                    updateMargins({ showHandles: false });
+                  }
+                  return next;
+                });
+              }}
+              className={`studio-btn hidden sm:flex h-8 items-center gap-1.5 rounded-full px-2.5 text-xs font-bold ${
+                spreadMode
+                  ? 'bg-[#2347a8] text-white'
+                  : 'bg-white text-[#1b2026]'
+              }`}
+              title={t(uiLanguage, 'spreadViewTip')}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">{t(uiLanguage, 'spreadView')}</span>
+            </button>
           </div>
 
           {/* Quick Ink Pill */}
@@ -364,8 +418,12 @@ export const LivePreview: React.FC = () => {
               dragSide.current = null;
             }}
             style={{
-              width: 'min(100cqw, calc(100cqh * 840 / 1188))',
-              height: 'min(100cqh, calc(100cqw * 1188 / 840))',
+              width: spreadMode
+                ? 'min(100cqw, calc(100cqh * 1684 / 1188))'
+                : 'min(100cqw, calc(100cqh * 840 / 1188))',
+              height: spreadMode
+                ? 'min(100cqh, calc(100cqw * 1188 / 1684))'
+                : 'min(100cqh, calc(100cqw * 1188 / 840))',
             }}
             className="relative shrink-0 rounded-md border-2 border-[#1e242b]/80 bg-white shadow-[0_10px_24px_rgba(30,36,43,0.18)] select-none"
           >
@@ -375,7 +433,7 @@ export const LivePreview: React.FC = () => {
             />
 
           {/* Interactive draggable margin overlay */}
-          {active.margins.showHandles && (
+          {active.margins.showHandles && !spreadMode && (
             <div
               className="pointer-events-none absolute border-2 border-dashed border-[#2347a8]"
               style={{
@@ -432,8 +490,14 @@ export const LivePreview: React.FC = () => {
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            disabled={safeIndex <= 0}
-            onClick={() => setCurrentPage(safeIndex)}
+            disabled={spreadMode ? activeSpreadIdx <= 0 : safeIndex <= 0}
+            onClick={() => {
+              if (spreadMode && activeSpreadIdx > 0) {
+                setCurrentPage(spreads[activeSpreadIdx - 1].firstIndex + 1);
+              } else {
+                setCurrentPage(safeIndex);
+              }
+            }}
             className="studio-btn flex h-8 w-8 items-center justify-center rounded-lg bg-[#f3f1ea] hover:bg-[#ecd66d]"
             aria-label={t(uiLanguage, 'prevPage')}
             title={t(uiLanguage, 'prevPage')}
@@ -441,13 +505,33 @@ export const LivePreview: React.FC = () => {
             <ChevronLeft className="h-4 w-4 rtl:rotate-180" />
           </button>
           <span className="px-1.5 text-xs font-semibold text-[#1b2026] whitespace-nowrap">
-            {t(uiLanguage, 'page')} <strong>{safeIndex + 1}</strong> {t(uiLanguage, 'of')}{' '}
-            {pages.length}
+            {spreadMode && activeSpread ? (
+              <>
+                {t(uiLanguage, 'pagesLabel')}{' '}
+                <strong>{formatSpreadLabel(activeSpread)}</strong>{' '}
+                {t(uiLanguage, 'of')} {pages.length}
+              </>
+            ) : (
+              <>
+                {t(uiLanguage, 'page')} <strong>{safeIndex + 1}</strong>{' '}
+                {t(uiLanguage, 'of')} {pages.length}
+              </>
+            )}
           </span>
           <button
             type="button"
-            disabled={safeIndex >= pages.length - 1}
-            onClick={() => setCurrentPage(safeIndex + 2)}
+            disabled={
+              spreadMode
+                ? activeSpreadIdx >= spreads.length - 1
+                : safeIndex >= pages.length - 1
+            }
+            onClick={() => {
+              if (spreadMode && activeSpreadIdx < spreads.length - 1) {
+                setCurrentPage(spreads[activeSpreadIdx + 1].firstIndex + 1);
+              } else {
+                setCurrentPage(safeIndex + 2);
+              }
+            }}
             className="studio-btn flex h-8 w-8 items-center justify-center rounded-lg bg-[#f3f1ea] hover:bg-[#ecd66d]"
             aria-label={t(uiLanguage, 'nextPage')}
             title={t(uiLanguage, 'nextPage')}

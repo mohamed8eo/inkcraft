@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseMarkdownToBlocks, spansToPlainText } from '../markdownParser';
+import { expandDateTags, parseMarkdownToBlocks, spansToPlainText } from '../markdownParser';
 
 describe('parseMarkdownToBlocks', () => {
   it('handles empty or whitespace-only input', () => {
@@ -66,5 +66,17 @@ describe('parseMarkdownToBlocks', () => {
   it('recognizes explicit page break markers', () => {
     const blocks = parseMarkdownToBlocks('Page one\n\n---page---\n\nPage two');
     expect(blocks.map((b) => b.kind)).toEqual(['paragraph', 'page-break', 'paragraph']);
+  });
+
+  it('parses [[signature]] as a dedicated signature block', () => {
+    const blocks = parseMarkdownToBlocks('Sincerely,\n\n[[signature]]');
+    expect(blocks.map((b) => b.kind)).toEqual(['paragraph', 'signature']);
+  });
+
+  it('expands [[date]] and formatted [[date:DD/MM/YYYY]] tags inline', () => {
+    const ref = new Date(2026, 11, 27); // Dec 27, 2026
+    expect(expandDateTags('Date: [[date:DD/MM/YYYY]]', ref)).toBe('Date: 27/12/2026');
+    expect(expandDateTags('ISO [[date:YYYY-MM-DD]]', ref)).toBe('ISO 2026-12-27');
+    expect(expandDateTags('Today: [[date]]', ref)).toContain('2026');
   });
 });

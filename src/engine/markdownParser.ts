@@ -25,7 +25,33 @@ export type DocBlock =
   | { kind: 'code'; text: string }
   | { kind: 'table'; headers: StyledSpan[][]; rows: StyledSpan[][][] }
   | { kind: 'hr' }
+  | { kind: 'signature' }
   | { kind: 'page-break' };
+
+/**
+ * Expand `[[date]]` or `[[date:YYYY-MM-DD]]` / `[[date:DD/MM/YYYY]]` inline tags
+ * into crisp human-readable date strings.
+ */
+export function expandDateTags(text: string, referenceDate: Date = new Date()): string {
+  if (!text.includes('[[date')) return text;
+  const yyyy = String(referenceDate.getFullYear());
+  const mm = String(referenceDate.getMonth() + 1).padStart(2, '0');
+  const dd = String(referenceDate.getDate()).padStart(2, '0');
+  const defaultFormatted = referenceDate.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+
+  return text.replace(/\[\[date(?::([^\]]+))?\]\]/gi, (_m, fmt?: string) => {
+    if (!fmt || !fmt.trim()) return defaultFormatted;
+    const f = fmt.trim();
+    return f
+      .replace(/YYYY/g, yyyy)
+      .replace(/MM/g, mm)
+      .replace(/DD/g, dd);
+  });
+}
 
 /**
  * Scan raw text runs for custom inline tags (`==highlight==`, `<u>...</u>`)
@@ -174,11 +200,12 @@ function flattenInlineTokens(
  */
 function parseInlineText(raw: string, baseStyle: Partial<StyledSpan> = {}): StyledSpan[] {
   if (!raw) return [];
+  const expanded = expandDateTags(raw);
   const state: InlineState = {
     underline: Boolean(baseStyle.underline),
     highlight: Boolean(baseStyle.highlight),
   };
-  const tokens = marked.lexer(raw);
+  const tokens = marked.lexer(expanded);
   const out: StyledSpan[] = [];
   for (const t of tokens) {
     if (t.type === 'paragraph') {
@@ -211,6 +238,8 @@ function collectBlockTokens(tokens: Token[], out: DocBlock[], listDepth = 0): vo
         const trimmed = p.text.trim();
         if (trimmed === '---page---' || trimmed === '\\pagebreak') {
           out.push({ kind: 'page-break' });
+        } else if (/^\[\[signature\]\]$/i.test(trimmed)) {
+          out.push({ kind: 'signature' });
         } else {
           out.push({
             kind: 'paragraph',

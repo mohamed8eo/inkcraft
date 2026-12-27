@@ -162,6 +162,8 @@ export interface RealismProfile {
   spacingJitter: number; // 0..1
   opacityJitter: number; // 0..1
   scaleJitter: number; // 0..1
+  /** 0 (uniform) -> 1 (progressive drift, slant, looseness & ink-flow fade down pages) */
+  fatigue?: number;
   paperGrain: boolean;
   shading: boolean;
   cameraBlur: boolean;
@@ -170,6 +172,8 @@ export interface RealismProfile {
 
 export interface TypographyConfig {
   faceId: string;
+  /** Optional paired face for the opposite script (Arabic ↔ Latin) on mixed-script notes */
+  secondaryFaceId?: string;
   autoSize: boolean;
   fontSize: number; // px on canonical 800x1131 page
   lineHeight: number; // multiplier e.g. 1.32
@@ -234,6 +238,8 @@ export interface StudioState {
   customFaces: HandwritingFace[];
   customMockups: CustomMockup[];
   customLooks: LookPreset[];
+  /** Private monochrome alpha-mask PNG data URL for [[signature]] stamps */
+  signatureDataUrl?: string;
   activeInspectorTab: InspectorTab;
   activeMobileTab: MobileTab;
   currentPage: number;

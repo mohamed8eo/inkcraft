@@ -12,6 +12,8 @@ import {
   resolvePageLineGrid,
   type CustomMockupPageGrids,
 } from './lineDetector';
+import { findSecondaryFace, resolveWordFace } from './faceResolver';
+import { computeFatigueSample } from './realismCurve';
 import { parseMarkdownToBlocks, spansToPlainText, type DocBlock, type StyledSpan } from './markdownParser';
 import {
   applyPostPaperEffects,
@@ -87,7 +89,22 @@ export interface PageCodeBoxItem {
   ruledLine?: RuledLineGuide;
 }
 
-export type PageDrawable = PageLayoutItem | PageHrItem | PageTableItem | PageCodeBoxItem;
+export interface PageSignatureItem {
+  type: 'signature';
+  y: number;
+  left: number;
+  width: number;
+  height: number;
+  direction: 'ltr' | 'rtl';
+  ruledLine?: RuledLineGuide;
+}
+
+export type PageDrawable =
+  | PageLayoutItem
+  | PageHrItem
+  | PageTableItem
+  | PageCodeBoxItem
+  | PageSignatureItem;
 
 export interface PaginatedPage {
   pageIndex: number;
@@ -112,7 +129,8 @@ function tokenizeSpans(
   face: HandwritingFace,
   fontSize: number,
   letterSpacing: number,
-  wordSpacing: number
+  wordSpacing: number,
+  secondaryFace?: HandwritingFace
 ): WordToken[] {
   const tokens: WordToken[] = [];
   for (const span of spans) {
@@ -126,12 +144,14 @@ function tokenizeSpans(
         }
         continue;
       }
-      ctx.font = getFontString(face, span.code ? fontSize * 0.78 : fontSize, span.bold, span.italic, span.code);
+      const resolved = resolveWordFace(seg, face, secondaryFace, span.code);
+      const tokenSize = (span.code ? fontSize * 0.78 : fontSize) * resolved.sizeScale;
+      ctx.font = getFontString(resolved.face, tokenSize, span.bold, span.italic, span.code);
       // Do not inflate connected Arabic cursive words with Latin letterSpacing
-      const isArabicTok = containsArabic(seg);
-      const useGlyphSet = !span.code && !isArabicTok && Boolean(face.glyphSet);
+      const isArabicTok = resolved.isArabic;
+      const useGlyphSet = !span.code && !isArabicTok && Boolean(resolved.face.glyphSet);
       const measured = useGlyphSet
-        ? measureGlyphWord(seg, ctx, span.code ? fontSize * 0.78 : fontSize, letterSpacing, face.glyphSet!)
+        ? measureGlyphWord(seg, ctx, tokenSize, letterSpacing, resolved.face.glyphSet!)
         : ctx.measureText(seg).width + (isArabicTok ? 0 : Math.max(0, seg.length - 1) * letterSpacing);
       tokens.push({
         text: seg,
@@ -221,6 +241,11 @@ export function paginateManuscript(
       : manuscript.direction;
 
   const customMockups = useStudioStore.getState().customMockups;
+  const secondaryFace = findSecondaryFace(
+    face,
+    manuscript.typography.secondaryFaceId,
+    useStudioStore.getState().getAllFaces()
+  );
   const rawBaseSize = manuscript.typography.fontSize;
   const rawBaseLineH = Math.max(24, rawBaseSize * manuscript.typography.lineHeight);
   const paraGap = Math.max(0, manuscript.typography.paragraphSpacing);
@@ -362,6 +387,23 @@ export function paginateManuscript(
       continue;
     }
 
+    if (block.kind === 'signature') {
+      const sigH = Math.max(58, baseLineH * 2.1);
+      ensureVerticalSpace(sigH);
+      const ruledLine = lineGrid ? lineGrid.lines[Math.min(gridIdx, lineGrid.lines.length - 1)] : undefined;
+      currentItems.push({
+        type: 'signature',
+        y: y - baseLineH * 0.3,
+        left: box.left,
+        width: Math.min(240, box.width * 0.52),
+        height: sigH,
+        direction: globalDir,
+        ruledLine,
+      });
+      advanceToY(y - baseLineH * 0.3 + sigH + (lineGrid ? baseLineH * 0.25 : paraGap));
+      continue;
+    }
+
     if (block.kind === 'code') {
       const codeSize = Math.max(12, baseSize * 0.62);
       const codeLineH = codeSize * 1.5;
@@ -453,7 +495,8 @@ export function paginateManuscript(
       face,
       size,
       manuscript.typography.letterSpacing,
-      manuscript.typography.wordSpacing
+      manuscript.typography.wordSpacing,
+      secondaryFace
     );
     const wrapped = wrapTokens(tokens, maxW, worstCaseSpaceW);
 
@@ -571,13 +614,22 @@ export async function renderPageToCanvas(
   const lineGrid = page.lineGrid;
   const baseLineH = lineGrid ? lineGrid.avgSpacing : rawBaseLineH;
   const customMockups = useStudioStore.getState().customMockups;
+  const signatureDataUrl = useStudioStore.getState().signatureDataUrl;
+  const hasSignatureItem = page.items.some((it) => it.type === 'signature');
+  const secondaryFace = findSecondaryFace(
+    face,
+    manuscript.typography.secondaryFaceId,
+    useStudioStore.getState().getAllFaces()
+  );
   const mockupUrl = getMockupImageUrl(manuscript.paper, customMockups, page.pageIndex, page.direction);
   const handOverlayUrl = getMockupHandOverlayUrl(manuscript.paper);
   const flipX = shouldFlipMockupHorizontally(manuscript.paper, page.pageIndex, customMockups);
-  const [mockupImg, handOverlayImg] = await Promise.all([
+  const [mockupImg, handOverlayImg, signatureImg] = await Promise.all([
     mockupUrl ? loadImageCached(mockupUrl) : Promise.resolve(null),
     handOverlayUrl ? loadImageCached(handOverlayUrl) : Promise.resolve(null),
+    hasSignatureItem && signatureDataUrl ? loadImageCached(signatureDataUrl) : Promise.resolve(null),
     face.glyphSet ? preloadGlyphSetImages(face.glyphSet) : Promise.resolve(),
+    secondaryFace?.glyphSet ? preloadGlyphSetImages(secondaryFace.glyphSet) : Promise.resolve(),
   ]);
 
   // 1. Paper background (alternates Right → Left → Right → Left like a real open notebook!)
@@ -628,6 +680,55 @@ export async function renderPageToCanvas(
       ctx.strokeStyle = hexToRgba(ink, 0.55);
       ctx.lineWidth = 1.6;
       drawWobblyLine(ctx, item.left, item.y, item.left + item.width, item.y, rng, 2.2);
+      ctx.restore();
+      continue;
+    }
+
+    if (item.type === 'signature') {
+      ctx.save();
+      const anchorX =
+        item.direction === 'rtl'
+          ? CANONICAL_PAGE_WIDTH - box.right - item.width
+          : item.left;
+      const midX = anchorX + item.width / 2;
+      const pt = getPointOnLine(item.ruledLine, item.y + item.height * 0.72, midX, item.direction === 'rtl');
+      if (Math.abs(pt.angle) > 0.002) {
+        ctx.translate(midX, item.y + item.height / 2);
+        ctx.rotate(pt.angle);
+        ctx.translate(-midX, -(item.y + item.height / 2));
+      }
+
+      if (signatureImg && signatureImg.naturalWidth > 0 && signatureImg.naturalHeight > 0) {
+        const aspect = signatureImg.naturalWidth / signatureImg.naturalHeight;
+        let drawW = item.width;
+        let drawH = drawW / aspect;
+        if (drawH > item.height) {
+          drawH = item.height;
+          drawW = drawH * aspect;
+        }
+        const tint = document.createElement('canvas');
+        tint.width = Math.max(1, Math.round(signatureImg.naturalWidth));
+        tint.height = Math.max(1, Math.round(signatureImg.naturalHeight));
+        const tctx = tint.getContext('2d')!;
+        tctx.drawImage(signatureImg, 0, 0);
+        tctx.globalCompositeOperation = 'source-in';
+        tctx.fillStyle = ink;
+        tctx.fillRect(0, 0, tint.width, tint.height);
+
+        ctx.globalAlpha = useMultiplyInk ? 0.88 : 0.94;
+        ctx.drawImage(tint, anchorX, item.y + item.height - drawH, drawW, drawH);
+      } else {
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = hexToRgba(ink, 0.38);
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(anchorX, item.y + 4, item.width, item.height - 8);
+        ctx.setLineDash([]);
+        ctx.font = `600 13px 'Inter', system-ui, sans-serif`;
+        ctx.fillStyle = hexToRgba(ink, 0.55);
+        ctx.textAlign = 'center';
+        ctx.direction = 'ltr';
+        ctx.fillText('[[signature]] — Custom Studio', anchorX + item.width / 2, item.y + item.height / 2 + 4);
+      }
       ctx.restore();
       continue;
     }
@@ -714,7 +815,8 @@ export async function renderPageToCanvas(
             face,
             cellSize,
             manuscript.typography.letterSpacing,
-            manuscript.typography.wordSpacing
+            manuscript.typography.wordSpacing,
+            secondaryFace
           );
           const spaceW = Math.max(4, cellSize * 0.26);
           const totalW =
@@ -732,41 +834,43 @@ export async function renderPageToCanvas(
 
           for (const tk of tokens) {
             if (tk.text === '\n') continue;
-            const drawSize = (tk.code ? cellSize * 0.78 : cellSize) * fitScale;
+            const resolved = resolveWordFace(tk.text, face, secondaryFace, tk.code);
+            const drawSize = (tk.code ? cellSize * 0.78 : cellSize) * resolved.sizeScale * fitScale;
+            const drawY = cy + resolved.baselineOffsetPx * fitScale;
             const isBold = isHeader || Boolean(tk.bold);
-            const isArabicTok = containsArabic(tk.text);
-            const useGlyphSet = !tk.code && !isArabicTok && Boolean(face.glyphSet);
+            const isArabicTok = resolved.isArabic;
+            const useGlyphSet = !tk.code && !isArabicTok && Boolean(resolved.face.glyphSet);
             const tkW = tk.width * fitScale;
             const drawX = isRtlCell ? cursorX - tkW : cursorX;
 
             if (tk.highlight) {
               ctx.save();
               ctx.fillStyle = hexToRgba('#f2d65c', 0.36);
-              ctx.fillRect(drawX - 2, cy - drawSize * 0.85, tkW + 4, drawSize * 1.12);
+              ctx.fillRect(drawX - 2, drawY - drawSize * 0.85, tkW + 4, drawSize * 1.12);
               ctx.restore();
             }
 
-            ctx.font = getFontString(face, drawSize, isBold, tk.italic, tk.code);
+            ctx.font = getFontString(resolved.face, drawSize, isBold, tk.italic, tk.code);
             ctx.fillStyle = hexToRgba(ink, isHeader ? 0.96 : 0.88);
             ctx.direction = isArabicTok ? 'rtl' : 'ltr';
             ctx.textAlign = 'left';
-            if (useGlyphSet && face.glyphSet) {
+            if (useGlyphSet && resolved.face.glyphSet) {
               drawGlyphWord(
                 ctx,
                 tk.text,
                 drawX,
-                cy,
+                drawY,
                 drawSize,
                 manuscript.typography.letterSpacing * fitScale,
                 ink,
                 isHeader ? 0.96 : 0.88,
                 isBold,
-                face.glyphSet,
+                resolved.face.glyphSet,
                 rng,
                 0
               );
             } else {
-              ctx.fillText(tk.text, drawX, cy);
+              ctx.fillText(tk.text, drawX, drawY);
             }
 
             if (tk.underline) {
@@ -885,11 +989,28 @@ export async function renderPageToCanvas(
     const lineStartX = cursorX;
     let lineEndX = cursorX;
 
+    const lineProgressY = Math.max(
+      0,
+      Math.min(1, (item.y - box.top) / Math.max(1, CANONICAL_PAGE_HEIGHT - box.top - box.bottom))
+    );
+    const fatigue = computeFatigueSample(
+      r.fatigue,
+      page.pageIndex,
+      totalPages,
+      lineProgressY,
+      manuscript.seed
+    );
+
     for (let wi = 0; wi < line.words.length; wi++) {
       const w = line.words[wi];
-      const isArabicWord = containsArabic(w.text) || (isRtl && !w.code);
-      const arabicStyle = isArabicWord ? face.arabicStyle ?? 'naskh' : undefined;
-      const wSize = (w.code ? fontSize * 0.78 : fontSize) * (1 + (rng() - 0.5) * r.scaleJitter * (isArabicWord ? 0.055 : 0.09));
+      const resolved = resolveWordFace(w.text, face, secondaryFace, w.code);
+      const wordFace = resolved.face;
+      const isArabicWord = resolved.isArabic || (isRtl && !w.code && !/[A-Za-z]/.test(w.text));
+      const arabicStyle = isArabicWord ? wordFace.arabicStyle ?? 'naskh' : undefined;
+      const wSize =
+        (w.code ? fontSize * 0.78 : fontSize) *
+        resolved.sizeScale *
+        (1 + (rng() - 0.5) * r.scaleJitter * fatigue.scaleMult * (isArabicWord ? 0.055 : 0.09));
 
       // Dedicated Arabic pen-flow physics:
       // - Softer vertical bounce and slant so cursive script stays cohesive
@@ -897,17 +1018,28 @@ export async function renderPageToCanvas(
       const ruqaaCascade = arabicStyle === 'ruqaa' ? (wi % 3 === 1 ? 0.65 : wi % 3 === 2 ? -0.35 : 0) : 0;
       const yJitter =
         (isArabicWord ? lineDrift * 0.6 : lineDrift) +
+        fatigue.baselineDriftPx * (isArabicWord ? 0.65 : 1) +
+        resolved.baselineOffsetPx +
         ruqaaCascade +
-        (rng() - 0.5) * r.baselineJitter * (lineGrid ? (isArabicWord ? 1.2 : 2.0) : isArabicWord ? 2.6 : 4.4);
+        (rng() - 0.5) *
+          r.baselineJitter *
+          fatigue.baselineMult *
+          (lineGrid ? (isArabicWord ? 1.2 : 2.0) : isArabicWord ? 2.6 : 4.4);
       const angle =
         (rng() - 0.5) *
           r.slantJitter *
+          fatigue.slantMult *
           (lineGrid ? (isArabicWord ? 0.011 : 0.024) : isArabicWord ? 0.016 : 0.036) +
+        fatigue.slantBiasRad * (isArabicWord ? 0.5 : 1) +
         (arabicStyle === 'ruqaa' ? 0.012 : 0);
-      const gapJitter = (rng() - 0.5) * r.spacingJitter * (isArabicWord ? 3.2 : 5.2);
+      const gapJitter =
+        (rng() - 0.5) * r.spacingJitter * fatigue.spacingMult * (isArabicWord ? 3.2 : 5.2);
       const alpha = Math.max(
-        0.58,
-        Math.min(useMultiplyInk ? 0.88 : 1, (useMultiplyInk ? 0.82 : 0.92) - rng() * r.opacityJitter * 0.22)
+        0.54,
+        Math.min(
+          useMultiplyInk ? 0.88 : 1,
+          ((useMultiplyInk ? 0.82 : 0.92) - rng() * r.opacityJitter * 0.22) * fatigue.inkAlphaMult
+        )
       );
 
       // Occasional handwritten crossed-out correction
@@ -922,7 +1054,7 @@ export async function renderPageToCanvas(
       if (shouldCorrect) {
         const typo = w.text.slice(0, -1) + (isRtl ? 'م' : 'r');
         ctx.save();
-        ctx.font = getFontString(face, wSize, w.bold, w.italic);
+        ctx.font = getFontString(wordFace, wSize, w.bold, w.italic);
         const tw = ctx.measureText(typo).width;
         const tx = isRtl ? cursorX - tw / 2 : cursorX + tw / 2;
         const tPt = getPointOnLine(item.ruledLine, item.y, tx, isArabicWord);
@@ -946,7 +1078,7 @@ export async function renderPageToCanvas(
 
       // Draw actual word along the exact curved ruled line at centerX
       ctx.save();
-      ctx.font = getFontString(face, wSize, isHeading || w.bold, w.italic, w.code);
+      ctx.font = getFontString(wordFace, wSize, isHeading || w.bold, w.italic, w.code);
       const drawW = w.width;
       const centerX = isRtl ? cursorX - drawW / 2 : cursorX + drawW / 2;
       const wPt = getPointOnLine(item.ruledLine, item.y, centerX, isArabicWord);
@@ -968,7 +1100,7 @@ export async function renderPageToCanvas(
       ctx.translate(centerX, wPt.y + yJitter);
       ctx.rotate(wPt.angle + angle);
       ctx.fillStyle = hexToRgba(ink, w.bold || isHeading ? Math.min(useMultiplyInk ? 0.93 : 1, alpha + 0.06) : alpha);
-      ctx.direction = line.direction;
+      ctx.direction = isArabicWord ? 'rtl' : 'ltr';
       ctx.textAlign = 'center';
 
       // Subtle ballpoint ink bleed micro-halo when paper grain is active or on photographed mockups
@@ -978,7 +1110,7 @@ export async function renderPageToCanvas(
       }
 
       // Custom Glyph Set (user's own handwriting alpha masks) for Latin non-code words
-      const useGlyphSet = Boolean(face.glyphSet) && !containsArabic(w.text) && !w.code;
+      const useGlyphSet = Boolean(wordFace.glyphSet) && !containsArabic(w.text) && !w.code;
       const isLatinWord = !containsArabic(w.text) && !w.code && w.text.length >= 2 && r.baselineJitter > 0.12;
       if (useGlyphSet) {
         drawGlyphWord(
@@ -991,9 +1123,9 @@ export async function renderPageToCanvas(
           ink,
           w.bold || isHeading ? Math.min(useMultiplyInk ? 0.93 : 1, alpha + 0.06) : alpha,
           Boolean(w.bold || isHeading),
-          face.glyphSet!,
+          wordFace.glyphSet!,
           rng,
-          r.baselineJitter * (lineGrid ? 1.2 : 2.1)
+          r.baselineJitter * fatigue.baselineMult * (lineGrid ? 1.2 : 2.1)
         );
       } else if (isLatinWord) {
         ctx.textAlign = 'left';
@@ -1001,7 +1133,7 @@ export async function renderPageToCanvas(
         for (let ci = 0; ci < w.text.length; ci++) {
           const ch = w.text[ci];
           const cw = ctx.measureText(ch).width;
-          const cyOff = (rng() - 0.5) * r.baselineJitter * (lineGrid ? 1.2 : 2.1);
+          const cyOff = (rng() - 0.5) * r.baselineJitter * fatigue.baselineMult * (lineGrid ? 1.2 : 2.1);
           ctx.fillText(ch, charX, cyOff);
           if (w.bold || isHeading) {
             ctx.fillText(ch, charX + 0.45, cyOff + 0.15);

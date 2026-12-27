@@ -39,6 +39,7 @@ interface PersistedPayload {
   customFaces: HandwritingFace[];
   customMockups?: CustomMockup[];
   customLooks?: LookPreset[];
+  signatureDataUrl?: string;
   demoUser?: AuthUser | null;
 }
 
@@ -144,6 +145,9 @@ export interface StudioActions {
   deleteCustomMockup: (mockupId: string) => void;
   selectCustomMockup: (mockupId: string) => void;
 
+  // Private personal signature stamp ([[signature]])
+  setSignatureDataUrl: (dataUrl: string | undefined) => void;
+
   // Helper getters
   getActiveManuscript: () => Manuscript;
   getAllFaces: () => HandwritingFace[];
@@ -163,6 +167,7 @@ function schedulePersist(getState: () => StudioState & StudioActions) {
       customFaces: s.customFaces,
       customMockups: s.customMockups,
       customLooks: s.customLooks,
+      signatureDataUrl: s.signatureDataUrl,
       demoUser: s.user?.provider === 'demo' ? s.user : null,
     };
     try {
@@ -197,6 +202,7 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
     customFaces: [],
     customMockups: [],
     customLooks: [],
+    signatureDataUrl: undefined,
     activeInspectorTab: 'handwriting',
     activeMobileTab: 'write',
     currentPage: 1,
@@ -239,6 +245,7 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
             customFaces: saved.customFaces ?? [],
             customMockups: saved.customMockups ?? [],
             customLooks: saved.customLooks ?? [],
+            signatureDataUrl: saved.signatureDataUrl,
             user: getState().user ?? saved.demoUser ?? null,
             isSaved: true,
           });
@@ -665,6 +672,11 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
         }),
         true
       );
+    },
+
+    setSignatureDataUrl: (dataUrl) => {
+      setState({ signatureDataUrl: dataUrl, isSaved: false });
+      schedulePersist(getState);
     },
 
     getActiveManuscript: () => {

@@ -63,6 +63,167 @@ function readFileAsDataUrl(file: File): Promise<string> {
 }
 
 /**
+ * Compact reusable Signature Pad that saves a monochrome alpha-mask PNG
+ * locally so [[signature]] automatically adopts any Ink color.
+ */
+const SignaturePadCard: React.FC<{ uiLanguage: 'en' | 'ar' }> = ({ uiLanguage }) => {
+  const signatureDataUrl = useStudioStore((s) => s.signatureDataUrl);
+  const setSignatureDataUrl = useStudioStore((s) => s.setSignatureDataUrl);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const drawingRef = useRef(false);
+  const lastPtRef = useRef<{ x: number; y: number } | null>(null);
+  const [hasStroke, setHasStroke] = useState(false);
+  const [savedToast, setSavedToast] = useState(false);
+
+  const getPt = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const c = canvasRef.current!;
+    const rect = c.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * c.width,
+      y: ((e.clientY - rect.top) / rect.height) * c.height,
+    };
+  };
+
+  const handleDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drawingRef.current = true;
+    lastPtRef.current = getPt(e);
+    setHasStroke(true);
+    setSavedToast(false);
+  };
+
+  const handleMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!drawingRef.current || !lastPtRef.current || !canvasRef.current) return;
+    const ctx = canvasRef.current.getContext('2d')!;
+    const pt = getPt(e);
+    ctx.strokeStyle = '#111111';
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(lastPtRef.current.x, lastPtRef.current.y);
+    ctx.lineTo(pt.x, pt.y);
+    ctx.stroke();
+    lastPtRef.current = pt;
+  };
+
+  const handleUp = () => {
+    drawingRef.current = false;
+    lastPtRef.current = null;
+  };
+
+  const clearPad = () => {
+    const c = canvasRef.current;
+    if (!c) return;
+    c.getContext('2d')!.clearRect(0, 0, c.width, c.height);
+    setHasStroke(false);
+    setSavedToast(false);
+  };
+
+  const saveSignature = () => {
+    const c = canvasRef.current;
+    if (!c || !hasStroke) return;
+    const ctx = c.getContext('2d')!;
+    const { data, width, height } = ctx.getImageData(0, 0, c.width, c.height);
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (data[(y * width + x) * 4 + 3] > 16) {
+          if (x < minX) minX = x;
+          if (y < minY) minY = y;
+          if (x > maxX) maxX = x;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) return;
+    const pad = 10;
+    const sx = Math.max(0, minX - pad);
+    const sy = Math.max(0, minY - pad);
+    const sw = Math.min(width - sx, maxX - minX + 1 + pad * 2);
+    const sh = Math.min(height - sy, maxY - minY + 1 + pad * 2);
+    const out = document.createElement('canvas');
+    out.width = sw;
+    out.height = sh;
+    out.getContext('2d')!.drawImage(c, sx, sy, sw, sh, 0, 0, sw, sh);
+    setSignatureDataUrl(out.toDataURL('image/png'));
+    setSavedToast(true);
+  };
+
+  return (
+    <div className="rounded-xl border-2 border-[#1e242b] bg-white p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-xs font-extrabold text-[#1b2026]">
+            {t(uiLanguage, 'signatureTitle')}
+          </div>
+          <p className="text-[11px] text-[#5c636d]">
+            {t(uiLanguage, 'signatureDesc')}
+          </p>
+        </div>
+        {signatureDataUrl && (
+          <div className="flex items-center gap-2 rounded-lg border border-[#1e242b]/20 bg-[#f7f5f0] px-2 py-1">
+            <img
+              src={signatureDataUrl}
+              alt="Saved signature"
+              className="h-7 max-w-[110px] object-contain"
+            />
+            <button
+              type="button"
+              onClick={() => setSignatureDataUrl(undefined)}
+              className="rounded border border-[#1e242b]/25 bg-white p-0.5 text-[#a12a2a] hover:bg-red-50 cursor-pointer"
+              aria-label={t(uiLanguage, 'customDeleteItem')}
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      <canvas
+        ref={canvasRef}
+        width={520}
+        height={130}
+        onPointerDown={handleDown}
+        onPointerMove={handleMove}
+        onPointerUp={handleUp}
+        onPointerLeave={handleUp}
+        className="w-full touch-none rounded-lg border-2 border-dashed border-[#1e242b]/35 bg-[#faf9f5] cursor-crosshair"
+        style={{ height: 96 }}
+      />
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-[10.5px] font-semibold text-[#5c636d]">
+          {savedToast ? t(uiLanguage, 'signatureSaved') : t(uiLanguage, 'signatureTagHint')}
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={clearPad}
+            className="studio-btn flex items-center gap-1 bg-white px-2.5 py-1 text-xs font-bold text-[#1b2026]"
+          >
+            <Eraser className="h-3.5 w-3.5" />
+            <span>{t(uiLanguage, 'customClear')}</span>
+          </button>
+          <button
+            type="button"
+            disabled={!hasStroke}
+            onClick={saveSignature}
+            className="studio-btn flex items-center gap-1 bg-[#245c43] px-3 py-1 text-xs font-bold text-white disabled:opacity-45"
+          >
+            <Check className="h-3.5 w-3.5" />
+            <span>{t(uiLanguage, 'signatureSave')}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
  * Interactive single-letter drawing pad used inside the Custom Font tab.
  */
 const GlyphDrawPad: React.FC<{
@@ -1313,6 +1474,9 @@ export const CustomStudioModal: React.FC = () => {
             </div>
           ) : (
             <div className="space-y-5">
+              {/* Personal Signature Stamp Pad ([[signature]]) */}
+              <SignaturePadCard uiLanguage={uiLanguage} />
+
               {/* Saved Custom Handwriting Faces */}
               {customGlyphFaces.length > 0 && (
                 <div className="rounded-xl border-2 border-[#1e242b] bg-white p-3.5">
