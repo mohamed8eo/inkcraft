@@ -57,7 +57,15 @@
       }
     </script>
 
-    <link rel="preload" as="image" href="/mockups/spiral-hand.jpg" fetchpriority="high" />
+    <link
+      rel="preload"
+      as="image"
+      type="image/avif"
+      href="/mockups/spiral-hand-400.avif"
+      imagesrcset="/mockups/spiral-hand-400.avif 400w, /mockups/spiral-hand-800.avif 800w"
+      imagesizes="(max-width: 639px) 330px, (max-width: 1023px) 360px, 380px"
+      fetchpriority="high"
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

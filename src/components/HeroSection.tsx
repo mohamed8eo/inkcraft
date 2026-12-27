@@ -282,15 +282,27 @@ export const HeroSection: React.FC = () => {
         <div className="order-3 lg:col-start-2 lg:row-span-3 relative mx-auto w-full max-w-[330px] sm:max-w-[360px] lg:max-w-[380px]">
           <div className="hero-notebook-card studio-card overflow-hidden bg-white p-2">
             <div className="relative overflow-hidden rounded-xl border border-[#1e242b]/25">
-              <img
-                src="/mockups/spiral-hand.jpg"
-                alt={t(uiLanguage, 'heroMockupAlt')}
-                width={840}
-                height={1120}
-                fetchPriority="high"
-                loading="eager"
-                className="block w-full aspect-[3/4] object-cover"
-              />
+              <picture>
+                <source
+                  type="image/avif"
+                  srcSet="/mockups/spiral-hand-400.avif 400w, /mockups/spiral-hand-800.avif 800w"
+                  sizes="(max-width: 639px) 330px, (max-width: 1023px) 360px, 380px"
+                />
+                <source
+                  type="image/webp"
+                  srcSet="/mockups/spiral-hand-400.webp 400w, /mockups/spiral-hand-800.webp 800w"
+                  sizes="(max-width: 639px) 330px, (max-width: 1023px) 360px, 380px"
+                />
+                <img
+                  src="/mockups/spiral-hand.jpg"
+                  alt={t(uiLanguage, 'heroMockupAlt')}
+                  width={840}
+                  height={1120}
+                  fetchPriority="high"
+                  loading="eager"
+                  className="block w-full aspect-[3/4] object-cover"
+                />
+              </picture>
               <div
                 dir={textIsArabic ? 'rtl' : 'ltr'}
                 className="pointer-events-none absolute inset-x-[17%] top-[17%] bottom-[20%] overflow-hidden whitespace-pre-wrap break-words mix-blend-multiply"
