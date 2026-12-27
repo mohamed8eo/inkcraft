@@ -253,13 +253,130 @@ input[type='range'].studio-slider::-moz-range-thumb {
   animation: inkcraft-marquee 26s linear infinite;
 }
 
-.marquee-track:hover {
+.marquee-container:hover .marquee-track,
+.marquee-container:focus-within .marquee-track,
+.marquee-track:hover,
+.marquee-track.is-paused {
   animation-play-state: paused;
 }
 
+/* Progressive-enhancement scroll reveals (always visible without JS) */
+.reveal-block {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition: opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.reveal-block.reveal-pending {
+  opacity: 0;
+  transform: translate3d(0, 16px, 0);
+}
+
+.reveal-block.reveal-visible {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+/* Hard-shadow press effect for interactive landing cards */
+.studio-card-press {
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.14s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.studio-card-press:hover {
+  transform: translate(-1px, -2px);
+  box-shadow: 4px 4px 0px #1e242b;
+}
+
+.studio-card-press:active {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0px #1e242b;
+}
+
+/* Hero SVG hand-drawn underline */
+@keyframes inkcraft-draw-underline {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.hero-underline-path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  animation: inkcraft-draw-underline 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+
+/* Subtle ink caret during one-shot hero write-on */
+@keyframes inkcraft-caret-blink {
+  0%, 100% { opacity: 0.9; }
+  50% { opacity: 0.25; }
+}
+
+.hero-ink-caret {
+  animation: inkcraft-caret-blink 0.55s ease-in-out infinite;
+}
+
+/* Tactile CSS press effect for notebook preview & pills (no transition: all) */
+.hero-notebook-card {
+  transform: rotate(1.6deg);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[dir='rtl'] .hero-notebook-card {
+  transform: rotate(-1.6deg);
+}
+
+.hero-notebook-card:hover {
+  transform: rotate(0.4deg) translate(-1px, -2px);
+  box-shadow: 5px 5px 0px #1e242b;
+}
+
+.hero-pill {
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.12s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+  touch-action: manipulation;
+}
+
+.hero-pill:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.hero-pill:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: 1px 1px 0px #1e242b;
+}
+
+.hero-swatch {
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+  touch-action: manipulation;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .marquee-track {
+  .marquee-track,
+  .hero-underline-path,
+  .hero-ink-caret {
     animation: none;
+  }
+  .hero-underline-path {
+    stroke-dashoffset: 0;
+  }
+  .hero-notebook-card,
+  .hero-pill,
+  .hero-swatch,
+  .reveal-block,
+  .studio-card-press {
+    transition: none;
+  }
+  .reveal-block.reveal-pending {
+    opacity: 1;
+    transform: none;
   }
   *,
   *::before,

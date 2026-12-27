@@ -1,12 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   motion,
   useMotionTemplate,
   useMotionValue,
   useSpring,
 } from 'framer-motion';
-
-const EASE_DECEL: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
 interface RevealOnScrollProps {
   children: React.ReactNode;
@@ -16,25 +14,61 @@ interface RevealOnScrollProps {
 }
 
 /**
- * Smooth GPU-composited scroll reveal (opacity + translateY).
- * Triggers once when entering viewport, respecting prefers-reduced-motion.
+ * Progressive-enhancement scroll reveal (opacity + translateY).
+ * Content is ALWAYS visible (opacity: 1) in prerendered HTML and if JS fails.
+ * Only elements below the viewport when JS hydrates animate gently into view.
+ * Honors prefers-reduced-motion.
  */
 export const RevealOnScroll: React.FC<RevealOnScrollProps> = ({
   children,
   className = '',
   delay = 0,
-  y = 20,
 }) => {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [phase, setPhase] = useState<'static' | 'hidden' | 'shown'>('static');
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (typeof window === 'undefined' || !('IntersectionObserver' in window)) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+    const rect = el.getBoundingClientRect();
+    // Already visible or above the fold: leave visible with no flash
+    if (rect.top < window.innerHeight * 0.94) {
+      return;
+    }
+
+    setPhase('hidden');
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setPhase('shown');
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.08, rootMargin: '0px 0px -24px 0px' }
+    );
+    observer.observe(el);
+
+    return () => observer.disconnect();
+  }, []);
+
+  const stateClass =
+    phase === 'hidden'
+      ? 'reveal-pending'
+      : phase === 'shown'
+        ? 'reveal-visible'
+        : '';
+
   return (
-    <motion.div
-      initial={{ opacity: 0, y }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.14 }}
-      transition={{ duration: 0.46, delay, ease: EASE_DECEL }}
-      className={className}
+    <div
+      ref={ref}
+      className={`reveal-block ${stateClass} ${className}`}
+      style={delay > 0 ? { transitionDelay: `${delay}s` } : undefined}
     >
       {children}
-    </motion.div>
+    </div>
   );
 };
 

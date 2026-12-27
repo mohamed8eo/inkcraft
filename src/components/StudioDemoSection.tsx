@@ -42,51 +42,94 @@ export const StudioDemoSection: React.FC<StudioDemoSectionProps> = ({
   const isAr = uiLanguage === 'ar';
   const accentFont = isAr ? 'inherit' : "'Caveat', cursive";
 
+  const sectionRef = useRef<HTMLElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
+  const [shouldLoadVideo, setShouldLoadVideo] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [duration, setDuration] = useState<number | null>(null);
   const [hasInteracted, setHasInteracted] = useState(false);
+
+  // Lazy-load the demo video when the section nears the viewport
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || shouldLoadVideo) return;
+    if (typeof window === 'undefined' || !('IntersectionObserver' in window)) {
+      setShouldLoadVideo(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setShouldLoadVideo(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '300px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [shouldLoadVideo]);
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !shouldLoadVideo) return;
 
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!prefersReduced) {
-      video.play().catch(() => {
-        setIsPlaying(false);
-      });
-    }
+    const syncDuration = () => {
+      if (Number.isFinite(video.duration) && video.duration > 0) {
+        setDuration(video.duration);
+      }
+    };
 
     const onPlay = () => setIsPlaying(true);
     const onPause = () => setIsPlaying(false);
     const onTimeUpdate = () => setCurrentTime(video.currentTime);
-    const onLoadedMeta = () => setDuration(video.duration || 0);
     const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+
+    // Read duration immediately if metadata is already available
+    if (video.readyState >= 1) {
+      syncDuration();
+    }
 
     video.addEventListener('play', onPlay);
     video.addEventListener('pause', onPause);
     video.addEventListener('timeupdate', onTimeUpdate);
-    video.addEventListener('loadedmetadata', onLoadedMeta);
+    video.addEventListener('loadedmetadata', syncDuration);
+    video.addEventListener('durationchange', syncDuration);
     document.addEventListener('fullscreenchange', onFsChange);
+
+    // Explicitly trigger metadata fetch when src becomes active
+    if (video.readyState === 0) {
+      video.load();
+    }
+
+    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!prefersReduced && hasInteracted) {
+      video.play().catch(() => setIsPlaying(false));
+    }
 
     return () => {
       video.removeEventListener('play', onPlay);
       video.removeEventListener('pause', onPause);
       video.removeEventListener('timeupdate', onTimeUpdate);
-      video.removeEventListener('loadedmetadata', onLoadedMeta);
+      video.removeEventListener('loadedmetadata', syncDuration);
+      video.removeEventListener('durationchange', syncDuration);
       document.removeEventListener('fullscreenchange', onFsChange);
     };
-  }, []);
+  }, [shouldLoadVideo, hasInteracted]);
 
   const togglePlay = () => {
+    setHasInteracted(true);
+    if (!shouldLoadVideo) {
+      setShouldLoadVideo(true);
+      return;
+    }
     const video = videoRef.current;
     if (!video) return;
-    setHasInteracted(true);
     if (video.paused) {
       video.play().catch(() => {});
     } else {
@@ -95,26 +138,33 @@ export const StudioDemoSection: React.FC<StudioDemoSectionProps> = ({
   };
 
   const handleRestart = () => {
+    setHasInteracted(true);
+    if (!shouldLoadVideo) {
+      setShouldLoadVideo(true);
+      return;
+    }
     const video = videoRef.current;
     if (!video) return;
-    setHasInteracted(true);
     video.currentTime = 0;
     video.play().catch(() => {});
   };
 
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
     const video = videoRef.current;
-    if (!video) return;
+    if (!video || !duration) return;
     const nextTime = Number(e.target.value);
     video.currentTime = nextTime;
     setCurrentTime(nextTime);
   };
 
   const jumpToChapter = (time: number) => {
+    setHasInteracted(true);
+    if (!shouldLoadVideo) {
+      setShouldLoadVideo(true);
+    }
     const video = videoRef.current;
     if (!video) return;
-    setHasInteracted(true);
-    const clamped = duration > 0 ? Math.min(time, Math.max(0, duration - 1)) : time;
+    const clamped = duration && duration > 0 ? Math.min(time, Math.max(0, duration - 1)) : time;
     video.currentTime = clamped;
     setCurrentTime(clamped);
     video.play().catch(() => {});
@@ -142,14 +192,16 @@ export const StudioDemoSection: React.FC<StudioDemoSectionProps> = ({
     return active;
   })();
 
-  const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const hasDuration = duration !== null && duration > 0;
+  const progressPct = hasDuration ? Math.min(100, (currentTime / duration) * 100) : 0;
 
   return (
     <section
+      ref={sectionRef}
       id="demo"
-      className="relative z-10 scroll-mt-20 mx-auto w-full max-w-6xl px-4 sm:px-6 pb-16"
+      className="relative z-10 scroll-mt-20 mx-auto w-full max-w-5xl px-4 sm:px-6 pb-12"
     >
-      <RevealOnScroll className="mb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+      <RevealOnScroll className="mb-5 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2">
         <div className="space-y-1">
           <div
             className="text-xl font-semibold text-[#2347a8]"
@@ -157,7 +209,7 @@ export const StudioDemoSection: React.FC<StudioDemoSectionProps> = ({
           >
             {t(uiLanguage, 'demoKicker')}
           </div>
-          <h2 className="text-3xl font-extrabold tracking-tight text-[#1b2026]">
+          <h2 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#1b2026]">
             {t(uiLanguage, 'demoTitle')}
           </h2>
           <p className="max-w-2xl text-sm text-[#5c636d]">
@@ -166,7 +218,7 @@ export const StudioDemoSection: React.FC<StudioDemoSectionProps> = ({
         </div>
       </RevealOnScroll>
 
-      <RevealOnScroll delay={0.08}>
+      <RevealOnScroll delay={0.06}>
         <div
           ref={containerRef}
           className={`studio-card overflow-hidden bg-[#f7f5f0] ${
@@ -200,12 +252,12 @@ export const StudioDemoSection: React.FC<StudioDemoSectionProps> = ({
           <div className="relative aspect-video w-full bg-[#ebe7dc] overflow-hidden">
             <video
               ref={videoRef}
-              src="/demo/studio-demo.mp4"
+              src={shouldLoadVideo ? '/demo/studio-demo.mp4' : undefined}
               poster="/demo/studio-demo-poster.jpg"
               muted
               loop
               playsInline
-              preload="metadata"
+              preload={shouldLoadVideo ? 'metadata' : 'none'}
               onClick={togglePlay}
               className="block h-full w-full object-cover cursor-pointer"
             />
@@ -257,9 +309,10 @@ export const StudioDemoSection: React.FC<StudioDemoSectionProps> = ({
                 <input
                   type="range"
                   min={0}
-                  max={duration || 1}
+                  max={hasDuration ? duration : 1}
                   step={0.1}
-                  value={Math.min(currentTime, duration || 1)}
+                  value={hasDuration ? Math.min(currentTime, duration) : 0}
+                  disabled={!hasDuration}
                   onChange={handleSeek}
                   aria-label={t(uiLanguage, 'demoSeek')}
                   className="studio-slider flex-1"
@@ -267,9 +320,9 @@ export const StudioDemoSection: React.FC<StudioDemoSectionProps> = ({
                 />
                 <span
                   dir="ltr"
-                  className="text-[11px] font-bold tabular-nums text-[#5c636d] shrink-0"
+                  className="text-[11px] font-bold tabular-nums text-[#5c636d] shrink-0 min-w-[2.2rem] text-end"
                 >
-                  {formatTime(duration)}
+                  {hasDuration ? formatTime(duration) : '—:—'}
                 </span>
               </div>
 
@@ -297,7 +350,7 @@ export const StudioDemoSection: React.FC<StudioDemoSectionProps> = ({
                     key={ch.id}
                     type="button"
                     onClick={() => jumpToChapter(ch.time)}
-                    className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer ${
+                    className={`hero-pill flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
                       isActive
                         ? 'border-[#1e242b] bg-[#ecd66d] text-[#1b2026] shadow-[1.5px_1.5px_0px_#1e242b]'
                         : 'border-[#1e242b]/25 bg-white text-[#454b54] hover:border-[#1e242b] hover:text-[#1b2026]'
