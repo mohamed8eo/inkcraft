@@ -156,6 +156,9 @@ export interface StudioActions {
   // Private personal signature stamp ([[signature]])
   setSignatureDataUrl: (dataUrl: string | undefined) => void;
 
+  // Immediately write any pending debounced changes to IndexedDB (e.g. before OAuth redirect)
+  flushPersist: () => Promise<void>;
+
   // Helper getters
   getActiveManuscript: () => Manuscript;
   getAllFaces: () => HandwritingFace[];
@@ -163,27 +166,35 @@ export interface StudioActions {
 
 let persistTimer: number | null = null;
 
+async function persistNow(getState: () => StudioState & StudioActions): Promise<void> {
+  if (persistTimer) {
+    window.clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  const s = getState();
+  const payload: PersistedPayload = {
+    uiLanguage: s.uiLanguage,
+    manuscripts: s.manuscripts,
+    activeId: s.activeId,
+    favoriteFaceIds: s.favoriteFaceIds,
+    customFaces: s.customFaces,
+    customMockups: s.customMockups,
+    customLooks: s.customLooks,
+    signatureDataUrl: s.signatureDataUrl,
+    demoUser: s.user?.provider === 'demo' ? s.user : null,
+  };
+  try {
+    await set(STORAGE_KEY, payload);
+    useStudioStore.setState({ isSaved: true });
+  } catch {
+    // Ignore quota errors gracefully
+  }
+}
+
 function schedulePersist(getState: () => StudioState & StudioActions) {
   if (persistTimer) window.clearTimeout(persistTimer);
-  persistTimer = window.setTimeout(async () => {
-    const s = getState();
-    const payload: PersistedPayload = {
-      uiLanguage: s.uiLanguage,
-      manuscripts: s.manuscripts,
-      activeId: s.activeId,
-      favoriteFaceIds: s.favoriteFaceIds,
-      customFaces: s.customFaces,
-      customMockups: s.customMockups,
-      customLooks: s.customLooks,
-      signatureDataUrl: s.signatureDataUrl,
-      demoUser: s.user?.provider === 'demo' ? s.user : null,
-    };
-    try {
-      await set(STORAGE_KEY, payload);
-      useStudioStore.setState({ isSaved: true });
-    } catch {
-      // Ignore quota errors gracefully
-    }
+  persistTimer = window.setTimeout(() => {
+    void persistNow(getState);
   }, 350);
 }
 
@@ -723,6 +734,8 @@ export const useStudioStore = create<StudioState & StudioActions>((setState, get
       setState({ signatureDataUrl: dataUrl, isSaved: false });
       schedulePersist(getState);
     },
+
+    flushPersist: () => persistNow(getState),
 
     getActiveManuscript: () => {
       const s = getState();

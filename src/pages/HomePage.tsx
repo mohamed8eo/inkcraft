@@ -330,6 +330,7 @@ export const HomePage: React.FC<{ authChecked?: boolean }> = ({ authChecked = tr
     title: t(uiLanguage, 'homeSeoTitle'),
     description: t(uiLanguage, 'homeSeoDesc'),
     canonicalPath: '/home',
+    robots: 'noindex, nofollow',
   });
 
   const [query, setQuery] = useState('');

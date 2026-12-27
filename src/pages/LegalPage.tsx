@@ -4,6 +4,7 @@ import { ArrowLeft, Globe } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
 import { t } from '../data/i18n';
 import { openCookiePreferences } from '../lib/cookieConsent';
+import { SITE_HOST } from '../config/site';
 import { useSeoMeta } from '../lib/seo';
 import { useStudioStore } from '../store/useStudioStore';
 
@@ -58,7 +59,9 @@ export const LegalPage: React.FC<{ kind: 'privacy' | 'terms' }> = ({ kind }) => 
           <h1 className="text-3xl font-extrabold text-[#1b2026]">
             {isPrivacy ? t(uiLanguage, 'footerPrivacyPolicy') : t(uiLanguage, 'footerTermsOfUse')}
           </h1>
-          <p className="text-xs text-[#5c636d]">{t(uiLanguage, 'legalUpdated')}</p>
+          <p className="text-xs text-[#5c636d]">
+            {t(uiLanguage, 'legalUpdated')} · <span dir="ltr">{SITE_HOST}</span>
+          </p>
 
           {isPrivacy ? (
             <>

@@ -1,11 +1,39 @@
 {
   "rewrites": [
+    { "source": "/ar", "destination": "/ar.html" },
+    { "source": "/studio", "destination": "/studio.html" },
+    { "source": "/privacy", "destination": "/privacy.html" },
+    { "source": "/terms", "destination": "/terms.html" },
+    { "source": "/auth", "destination": "/auth.html" },
+    { "source": "/reset-password", "destination": "/reset-password.html" },
+    { "source": "/profile", "destination": "/profile.html" },
+    { "source": "/home", "destination": "/home.html" },
     {
-      "source": "/((?!api/|assets/|mockups/|robots\\.txt|sitemap\\.xml|ads\\.txt|favicon\\.svg|googled92f2d1d1cf57644\\.html).*)",
+      "source": "/((?!api/|assets/|mockups/|demo/|fonts/|robots\\.txt$|sitemap\\.xml$|ads\\.txt$|favicon\\.svg$|logo-120\\.png$|logo-512\\.png$|googled92f2d1d1cf57644\\.html$|studio\\.html$|ar\\.html$|privacy\\.html$|terms\\.html$|auth\\.html$|reset-password\\.html$|profile\\.html$|home\\.html$).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
+    {
+      "source": "/sitemap.xml",
+      "headers": [
+        { "key": "Content-Type", "value": "application/xml; charset=utf-8" },
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
+    },
+    {
+      "source": "/robots.txt",
+      "headers": [
+        { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
+    },
+    {
+      "source": "/(auth|reset-password|profile|home)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
     {
       "source": "/mockups/(.*)",
       "headers": [

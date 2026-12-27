@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://inkcraft.app/sitemap.xml
+Sitemap: https://inkcraft-app.vercel.app/sitemap.xml

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { animate, motion } from 'framer-motion';
 import {
   ArrowRight,
@@ -28,6 +28,7 @@ import {
 } from '../data/catalog';
 import { LANDING_LISTS, t } from '../data/i18n';
 import { openCookiePreferences } from '../lib/cookieConsent';
+import { SITE_HOST } from '../config/site';
 import { useSeoMeta } from '../lib/seo';
 import { useStudioStore } from '../store/useStudioStore';
 
@@ -36,10 +37,29 @@ export const LandingPage: React.FC = () => {
   const setUiLanguage = useStudioStore((s) => s.setUiLanguage);
   const user = useStudioStore((s) => s.user);
 
+  // The URL decides the landing language: "/" is English, "/ar" is Arabic.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const routeLang = location.pathname.startsWith('/ar') ? 'ar' : 'en';
+  const chosenLang = (location.state as { lang?: 'en' | 'ar' } | null)?.lang;
+
+  useEffect(() => {
+    if (uiLanguage === routeLang) return;
+    if (chosenLang === routeLang) {
+      // Explicit toggle click: save the preference
+      setUiLanguage(routeLang);
+    } else if (routeLang === 'ar') {
+      // Direct visit to /ar: apply without writing to storage
+      useStudioStore.setState({ uiLanguage: 'ar' });
+    } else {
+      navigate('/ar', { replace: true });
+    }
+  }, [uiLanguage, routeLang, chosenLang, setUiLanguage, navigate]);
+
   useSeoMeta({
-    title: t(uiLanguage, 'landingSeoTitle'),
-    description: t(uiLanguage, 'landingSeoDesc'),
-    canonicalPath: '/',
+    title: t(routeLang, 'landingSeoTitle'),
+    description: t(routeLang, 'landingSeoDesc'),
+    canonicalPath: routeLang === 'ar' ? '/ar' : '/',
   });
 
   const lists = LANDING_LISTS[uiLanguage];
@@ -129,15 +149,15 @@ export const LandingPage: React.FC = () => {
           </nav>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setUiLanguage(uiLanguage === 'en' ? 'ar' : 'en')}
+            <Link
+              to={routeLang === 'en' ? '/ar' : '/'}
+              state={{ lang: routeLang === 'en' ? 'ar' : 'en' }}
               className="studio-btn flex items-center gap-1 bg-white px-2.5 py-1.5 text-xs font-bold"
               title={t(uiLanguage, 'switchLang')}
             >
               <Globe className="h-3.5 w-3.5" />
-              <span>{uiLanguage === 'en' ? 'العربية' : 'EN'}</span>
-            </button>
+              <span>{routeLang === 'en' ? 'العربية' : 'EN'}</span>
+            </Link>
             <Link
               to={user ? '/profile' : '/auth'}
               className="studio-btn flex items-center gap-1.5 bg-white px-3 py-1.5 text-xs sm:text-sm font-bold text-[#1b2026]"
@@ -553,7 +573,7 @@ export const LandingPage: React.FC = () => {
           </div>
         </div>
         <div className="mx-auto mt-8 max-w-6xl border-t border-white/10 pt-4 text-[11px] text-[#7f8793]">
-          © {new Date().getFullYear()} {t(uiLanguage, 'brand')} (<span dir="ltr">inkcraft.app</span>)
+          © {new Date().getFullYear()} {t(uiLanguage, 'brand')} (<span dir="ltr">{SITE_HOST}</span>)
         </div>
       </footer>
     </div>

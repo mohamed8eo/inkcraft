@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ShieldAlert, ShieldCheck } from 'lucide-react';
+import { RotateCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { t } from '../data/i18n';
 import { isTurnstileConfigured, TURNSTILE_SITE_KEY, type SecurityAction } from '../lib/security';
 import { useStudioStore } from '../store/useStudioStore';
@@ -74,10 +74,12 @@ export interface TurnstileWidgetProps {
   onVerify: (token: string) => void;
   onExpire?: () => void;
   onError?: () => void;
-  /** Increment this number to force-reset the widget (e.g., after a failed submit). */
+  /** Increment this number to force-reset the widget (e.g., after any submit attempt). */
   resetSignal?: number;
   className?: string;
 }
+
+type WidgetStatus = 'loading' | 'ready' | 'expired' | 'error';
 
 export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({
   action,
@@ -93,7 +95,8 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({
   const onVerifyRef = useRef(onVerify);
   const onExpireRef = useRef(onExpire);
   const onErrorRef = useRef(onError);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [status, setStatus] = useState<WidgetStatus>('loading');
+  const [retryCount, setRetryCount] = useState(0);
 
   onVerifyRef.current = onVerify;
   onExpireRef.current = onExpire;
@@ -103,13 +106,17 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({
     if (!isTurnstileConfigured) return;
 
     let cancelled = false;
-    setLoadFailed(false);
+    setStatus('loading');
 
     loadTurnstileScript()
       .then(() => {
         if (cancelled || !containerRef.current || !window.turnstile) return;
         if (widgetIdRef.current) {
-          window.turnstile.remove(widgetIdRef.current);
+          try {
+            window.turnstile.remove(widgetIdRef.current);
+          } catch {
+            // Ignore teardown errors
+          }
           widgetIdRef.current = null;
         }
         widgetIdRef.current = window.turnstile.render(containerRef.current, {
@@ -118,14 +125,24 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({
           theme: 'light',
           language: uiLanguage === 'ar' ? 'ar' : 'en',
           size: 'flexible',
-          callback: (token) => onVerifyRef.current(token),
-          'expired-callback': () => onExpireRef.current?.(),
-          'error-callback': () => onErrorRef.current?.(),
+          callback: (token) => {
+            if (!cancelled) setStatus('ready');
+            onVerifyRef.current(token);
+          },
+          'expired-callback': () => {
+            if (!cancelled) setStatus('expired');
+            onExpireRef.current?.();
+          },
+          'error-callback': () => {
+            if (!cancelled) setStatus('error');
+            onErrorRef.current?.();
+          },
         });
+        if (!cancelled) setStatus('ready');
       })
       .catch(() => {
         if (!cancelled) {
-          setLoadFailed(true);
+          setStatus('error');
           onErrorRef.current?.();
         }
       });
@@ -141,43 +158,97 @@ export const TurnstileWidget: React.FC<TurnstileWidgetProps> = ({
         widgetIdRef.current = null;
       }
     };
-  }, [action, uiLanguage]);
+  }, [action, uiLanguage, retryCount]);
 
   useEffect(() => {
     if (resetSignal > 0 && widgetIdRef.current && window.turnstile) {
+      setStatus('ready');
       try {
         window.turnstile.reset(widgetIdRef.current);
       } catch {
-        // Ignore reset errors
+        setRetryCount((n) => n + 1);
       }
     }
   }, [resetSignal]);
 
+  const handleRetry = () => {
+    if (widgetIdRef.current && window.turnstile) {
+      setStatus('ready');
+      try {
+        window.turnstile.reset(widgetIdRef.current);
+        return;
+      } catch {
+        // Fall through to full re-render
+      }
+    }
+    setRetryCount((n) => n + 1);
+  };
+
   if (!isTurnstileConfigured) {
     return (
       <div
-        className={`flex items-center gap-2 rounded-xl border border-[#1e242b]/20 bg-[#f7f5f0] px-3 py-2 text-[11px] font-medium text-[#5c636d] ${className}`}
+        className={`flex min-h-[65px] items-center gap-2 rounded-xl border border-[#1e242b]/20 bg-[#f7f5f0] px-3 py-2 text-[11px] font-medium text-[#5c636d] ${className}`}
       >
-        <ShieldCheck className="h-4 w-4 shrink-0 text-[#245c43]" />
+        <ShieldCheck className="h-4 w-4 shrink-0 text-[#245c43]" aria-hidden="true" />
         <span>{t(uiLanguage, 'turnstileNotConfigured')}</span>
       </div>
     );
   }
 
-  if (loadFailed) {
-    return (
-      <div
-        className={`flex items-center gap-2 rounded-xl border border-[#8e222e]/40 bg-[#fde8e8] px-3 py-2 text-[11px] font-medium text-[#8e222e] ${className}`}
-      >
-        <ShieldAlert className="h-4 w-4 shrink-0" />
-        <span>{t(uiLanguage, 'turnstileLoadError')}</span>
-      </div>
-    );
-  }
-
   return (
-    <div className={`space-y-1 ${className}`}>
-      <div ref={containerRef} className="min-h-[65px] w-full flex items-center justify-center" />
+    <div className={`space-y-1.5 ${className}`}>
+      {/* Always reserve the widget slot height so loading, expiry, and failure never cause layout shift */}
+      <div className="relative flex min-h-[65px] w-full items-center justify-center rounded-xl">
+        <div
+          ref={containerRef}
+          className={`flex min-h-[65px] w-full items-center justify-center ${
+            status === 'error' ? 'sr-only' : ''
+          }`}
+        />
+        {status === 'loading' && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 rounded-xl border border-[#1e242b]/15 bg-[#f7f5f0] animate-pulse"
+          />
+        )}
+        {status === 'error' && (
+          <div
+            role="alert"
+            aria-live="polite"
+            className="flex min-h-[65px] w-full items-center justify-between gap-2 rounded-xl border border-[#8e222e]/40 bg-[#fde8e8] px-3 py-2 text-[11px] font-medium text-[#8e222e]"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="break-words">{t(uiLanguage, 'turnstileLoadError')}</span>
+            </span>
+            <button
+              type="button"
+              onClick={handleRetry}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#8e222e]/40 bg-white px-2.5 py-1 text-[11px] font-bold text-[#8e222e] hover:bg-[#fff5f5] cursor-pointer"
+            >
+              <RotateCw className="h-3 w-3" aria-hidden="true" />
+              <span>{t(uiLanguage, 'turnstileRetry')}</span>
+            </button>
+          </div>
+        )}
+      </div>
+      {status === 'expired' && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-between gap-2 rounded-lg border border-[#1e242b]/20 bg-[#fcf5d3] px-3 py-1.5 text-[11px] font-medium text-[#1b2026]"
+        >
+          <span>{t(uiLanguage, 'turnstileExpired')}</span>
+          <button
+            type="button"
+            onClick={handleRetry}
+            className="inline-flex shrink-0 items-center gap-1 font-bold text-[#2347a8] hover:underline cursor-pointer"
+          >
+            <RotateCw className="h-3 w-3" aria-hidden="true" />
+            <span>{t(uiLanguage, 'turnstileRetry')}</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 };

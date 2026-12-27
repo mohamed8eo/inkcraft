@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2, Pause, Play, RotateCcw } from 'lucide-react';
 import { t } from '../data/i18n';
+import { SITE_HOST } from '../config/site';
 import { useStudioStore } from '../store/useStudioStore';
 import { RevealOnScroll } from './MotionPrimitives';
 
@@ -229,7 +230,7 @@ export const StudioDemoSection: React.FC<StudioDemoSectionProps> = ({
                 className="flex items-center gap-1.5 rounded-full border border-[#1e242b]/25 bg-white px-3 py-0.5 text-[11px] font-bold text-[#454b54]"
               >
                 <span className="h-1.5 w-1.5 rounded-full bg-[#245c43]" />
-                <span>inkcraft.app/studio</span>
+                <span>{SITE_HOST}/studio</span>
               </div>
 
               <span className="rounded-full border border-[#1e242b] bg-[#ecd66d] px-2.5 py-0.5 text-[10px] font-extrabold text-[#1b2026] shrink-0">

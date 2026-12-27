@@ -142,6 +142,7 @@ export const ProfilePage: React.FC<{ authChecked?: boolean }> = ({ authChecked =
     title: t(uiLanguage, 'profileSeoTitle'),
     description: t(uiLanguage, 'profileSeoDesc'),
     canonicalPath: '/profile',
+    robots: 'noindex, nofollow',
   });
 
   const isAr = uiLanguage === 'ar';
