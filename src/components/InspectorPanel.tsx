@@ -23,6 +23,7 @@ import { useStudioStore } from '../store/useStudioStore';
 import type { InspectorTab, ScriptFilter } from '../types/studio';
 import { AdSlot } from './AdSlot';
 import { DropOverlay } from './DropOverlay';
+import { StudioSelect } from './StudioSelect';
 
 const Toggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void }> = ({
   checked,
@@ -501,28 +502,32 @@ export const InspectorPanel: React.FC = () => {
                       </button>
                     )}
                   </div>
-                  <select
+                  <StudioSelect
                     id="secondary-face-select"
+                    variant="compact"
+                    className="w-full"
+                    align="start"
                     value={active.typography.secondaryFaceId ?? ''}
-                    onChange={(e) =>
-                      updateTypography({ secondaryFaceId: e.target.value || undefined })
+                    onChange={(nextVal) =>
+                      updateTypography({ secondaryFaceId: nextVal || undefined })
                     }
-                    className="w-full rounded-lg border border-[#1e242b]/30 bg-white px-2 py-1.5 text-[11.5px] font-semibold outline-none focus:border-[#1e242b]"
-                  >
-                    <option value="">{t(uiLanguage, 'pairedFaceNone')}</option>
-                    {allFaces
-                      .filter((f) => {
-                        if (f.id === activeFace.id) return false;
-                        if (activeFace.script === 'latin') return f.script !== 'latin';
-                        if (activeFace.script === 'arabic') return f.script !== 'arabic';
-                        return true;
-                      })
-                      .map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.name} ({f.script === 'arabic' ? 'AR' : f.script === 'latin' ? 'EN' : 'EN+AR'})
-                        </option>
-                      ))}
-                  </select>
+                    options={[
+                      { value: '', label: t(uiLanguage, 'pairedFaceNone') },
+                      ...allFaces
+                        .filter((f) => {
+                          if (f.id === activeFace.id) return false;
+                          if (activeFace.script === 'latin') return f.script !== 'latin';
+                          if (activeFace.script === 'arabic') return f.script !== 'arabic';
+                          return true;
+                        })
+                        .map((f) => ({
+                          value: f.id,
+                          label: f.name,
+                          badge: f.script === 'arabic' ? 'AR' : f.script === 'latin' ? 'EN' : 'EN+AR',
+                          fontFamily: f.family,
+                        })),
+                    ]}
+                  />
                   <p className="text-[10.5px] leading-snug text-[#5c636d]">
                     {activeFace.glyphSet
                       ? t(uiLanguage, 'glyphArabicFallbackNote')
@@ -542,16 +547,18 @@ export const InspectorPanel: React.FC = () => {
                       className="w-full rounded-lg border border-[#1e242b]/35 bg-white py-1.5 ps-8 pe-2 text-xs outline-none focus:border-[#1e242b]"
                     />
                   </div>
-                  <select
+                  <StudioSelect<ScriptFilter>
+                    variant="compact"
                     value={scriptFilter}
-                    onChange={(e) => setScriptFilter(e.target.value as ScriptFilter)}
-                    aria-label={t(uiLanguage, 'filterByScript')}
-                    className="rounded-lg border border-[#1e242b]/35 bg-white px-1.5 py-1.5 text-[11px] font-semibold outline-none focus:border-[#1e242b]"
-                  >
-                    <option value="all">{t(uiLanguage, 'allLangs')}</option>
-                    <option value="latin">EN</option>
-                    <option value="arabic">عربي</option>
-                  </select>
+                    onChange={setScriptFilter}
+                    ariaLabel={t(uiLanguage, 'filterByScript')}
+                    menuMinWidth={112}
+                    options={[
+                      { value: 'all', label: t(uiLanguage, 'allLangs') },
+                      { value: 'latin', label: 'EN' },
+                      { value: 'arabic', label: 'عربي' },
+                    ]}
+                  />
                   <button
                     type="button"
                     onClick={() => setOnlyFavs((v) => !v)}

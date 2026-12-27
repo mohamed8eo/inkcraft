@@ -28,6 +28,7 @@ import { countWordsAndChars } from '../engine/prng';
 import { checkRateLimit, formatWaitTime } from '../lib/security';
 import { useStudioStore } from '../store/useStudioStore';
 import { DropOverlay } from './DropOverlay';
+import { StudioTooltip } from './StudioTooltip';
 
 export const MarkdownEditor: React.FC = () => {
   const uiLanguage = useStudioStore((s) => s.uiLanguage);
@@ -208,159 +209,176 @@ export const MarkdownEditor: React.FC = () => {
       />
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-1 border-b-2 border-[#1e242b] bg-[#f3f1ea] px-2.5 py-2">
-        <button
-          type="button"
-          onClick={() => wrapSelection('## ', '', t(uiLanguage, 'toolHeading'))}
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolHeading')}
-        >
-          <Heading2 className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => wrapSelection('**', '**', t(uiLanguage, 'toolBold'))}
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolBold')}
-        >
-          <Bold className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => wrapSelection('*', '*', t(uiLanguage, 'toolItalic'))}
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolItalic')}
-        >
-          <Italic className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => wrapSelection('<u>', '</u>', t(uiLanguage, 'toolUnderline'))}
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolUnderline')}
-        >
-          <Underline className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => wrapSelection('~~', '~~', t(uiLanguage, 'toolStrike'))}
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolStrike')}
-        >
-          <Strikethrough className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => wrapSelection('==', '==', t(uiLanguage, 'toolHighlight'))}
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolHighlight')}
-        >
-          <Highlighter className="h-4 w-4 text-[#9a7b00]" />
-        </button>
+        <StudioTooltip label={t(uiLanguage, 'toolHeading')} side="bottom">
+          <button
+            type="button"
+            onClick={() => wrapSelection('## ', '', t(uiLanguage, 'toolHeading'))}
+            className={toolBtnClass}
+          >
+            <Heading2 className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
+        <StudioTooltip label={t(uiLanguage, 'toolBold')} side="bottom">
+          <button
+            type="button"
+            onClick={() => wrapSelection('**', '**', t(uiLanguage, 'toolBold'))}
+            className={toolBtnClass}
+          >
+            <Bold className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
+        <StudioTooltip label={t(uiLanguage, 'toolItalic')} side="bottom">
+          <button
+            type="button"
+            onClick={() => wrapSelection('*', '*', t(uiLanguage, 'toolItalic'))}
+            className={toolBtnClass}
+          >
+            <Italic className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
+        <StudioTooltip label={t(uiLanguage, 'toolUnderline')} side="bottom">
+          <button
+            type="button"
+            onClick={() => wrapSelection('<u>', '</u>', t(uiLanguage, 'toolUnderline'))}
+            className={toolBtnClass}
+          >
+            <Underline className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
+        <StudioTooltip label={t(uiLanguage, 'toolStrike')} side="bottom">
+          <button
+            type="button"
+            onClick={() => wrapSelection('~~', '~~', t(uiLanguage, 'toolStrike'))}
+            className={toolBtnClass}
+          >
+            <Strikethrough className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
+        <StudioTooltip label={t(uiLanguage, 'toolHighlight')} side="bottom">
+          <button
+            type="button"
+            onClick={() => wrapSelection('==', '==', t(uiLanguage, 'toolHighlight'))}
+            className={toolBtnClass}
+          >
+            <Highlighter className="h-4 w-4 text-[#9a7b00]" />
+          </button>
+        </StudioTooltip>
 
         <span className="mx-1 h-5 w-px bg-[#1e242b]/20" />
 
-        <button
-          type="button"
-          onClick={() => insertBlock('- First item\n- Second item')}
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolBullet')}
-        >
-          <List className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => insertBlock('1. First step\n2. Second step')}
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolNumbered')}
-        >
-          <ListOrdered className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => insertBlock('- [x] Done task\n- [ ] Next task')}
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolChecklist')}
-        >
-          <CheckSquare className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => wrapSelection('> ', '', t(uiLanguage, 'toolQuote'))}
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolQuote')}
-        >
-          <Quote className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() =>
-            insertBlock('| Column 1 | Column 2 |\n| --- | --- |\n| Value A | Value B |')
-          }
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolTable')}
-        >
-          <Table className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => insertBlock('```\ncode block\n```')}
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolCode')}
-        >
-          <Code className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => insertBlock('---')}
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolHr')}
-        >
-          <Minus className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => insertBlock('---page---')}
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolPageBreak')}
-        >
-          <Scissors className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            const cleaned = active.content
-              .replace(/\r\n/g, '\n')
-              .replace(/\n{3,}/g, '\n\n')
-              .replace(/[ \t]+$/gm, '')
-              .trim();
-            updateActiveContent(cleaned);
-          }}
-          className={toolBtnClass}
-          title={t(uiLanguage, 'toolCleanLines')}
-        >
-          <Sparkles className="h-4 w-4" />
-        </button>
+        <StudioTooltip label={t(uiLanguage, 'toolBullet')} side="bottom">
+          <button
+            type="button"
+            onClick={() => insertBlock('- First item\n- Second item')}
+            className={toolBtnClass}
+          >
+            <List className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
+        <StudioTooltip label={t(uiLanguage, 'toolNumbered')} side="bottom">
+          <button
+            type="button"
+            onClick={() => insertBlock('1. First step\n2. Second step')}
+            className={toolBtnClass}
+          >
+            <ListOrdered className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
+        <StudioTooltip label={t(uiLanguage, 'toolChecklist')} side="bottom">
+          <button
+            type="button"
+            onClick={() => insertBlock('- [x] Done task\n- [ ] Next task')}
+            className={toolBtnClass}
+          >
+            <CheckSquare className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
+        <StudioTooltip label={t(uiLanguage, 'toolQuote')} side="bottom">
+          <button
+            type="button"
+            onClick={() => wrapSelection('> ', '', t(uiLanguage, 'toolQuote'))}
+            className={toolBtnClass}
+          >
+            <Quote className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
+        <StudioTooltip label={t(uiLanguage, 'toolTable')} side="bottom">
+          <button
+            type="button"
+            onClick={() =>
+              insertBlock('| Column 1 | Column 2 |\n| --- | --- |\n| Value A | Value B |')
+            }
+            className={toolBtnClass}
+          >
+            <Table className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
+        <StudioTooltip label={t(uiLanguage, 'toolCode')} side="bottom">
+          <button
+            type="button"
+            onClick={() => insertBlock('```\ncode block\n```')}
+            className={toolBtnClass}
+          >
+            <Code className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
+        <StudioTooltip label={t(uiLanguage, 'toolHr')} side="bottom">
+          <button
+            type="button"
+            onClick={() => insertBlock('---')}
+            className={toolBtnClass}
+          >
+            <Minus className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
+        <StudioTooltip label={t(uiLanguage, 'toolPageBreak')} side="bottom">
+          <button
+            type="button"
+            onClick={() => insertBlock('---page---')}
+            className={toolBtnClass}
+          >
+            <Scissors className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
+        <StudioTooltip label={t(uiLanguage, 'toolCleanLines')} side="bottom">
+          <button
+            type="button"
+            onClick={() => {
+              const cleaned = active.content
+                .replace(/\r\n/g, '\n')
+                .replace(/\n{3,}/g, '\n\n')
+                .replace(/[ \t]+$/gm, '')
+                .trim();
+              updateActiveContent(cleaned);
+            }}
+            className={toolBtnClass}
+          >
+            <Sparkles className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
 
         <span className="mx-1 h-5 w-px bg-[#1e242b]/20" />
 
-        <button
-          type="button"
-          disabled={!canUndo}
-          onClick={undoContent}
-          className={`${toolBtnClass} disabled:opacity-35`}
-          title={t(uiLanguage, 'toolUndo')}
-        >
-          <Undo2 className="h-4 w-4" />
-        </button>
-        <button
-          type="button"
-          disabled={!canRedo}
-          onClick={redoContent}
-          className={`${toolBtnClass} disabled:opacity-35`}
-          title={t(uiLanguage, 'toolRedo')}
-        >
-          <Redo2 className="h-4 w-4" />
-        </button>
+        <StudioTooltip label={t(uiLanguage, 'toolUndo')} shortcut="Ctrl+Z" side="bottom">
+          <button
+            type="button"
+            disabled={!canUndo}
+            onClick={undoContent}
+            className={`${toolBtnClass} disabled:opacity-35`}
+          >
+            <Undo2 className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
+        <StudioTooltip label={t(uiLanguage, 'toolRedo')} shortcut="Ctrl+Shift+Z" side="bottom">
+          <button
+            type="button"
+            disabled={!canRedo}
+            onClick={redoContent}
+            className={`${toolBtnClass} disabled:opacity-35`}
+          >
+            <Redo2 className="h-4 w-4" />
+          </button>
+        </StudioTooltip>
 
         <div className="ms-auto flex items-center">
           <input

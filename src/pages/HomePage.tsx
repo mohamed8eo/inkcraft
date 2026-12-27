@@ -22,6 +22,7 @@ import {
 import { BrandMark } from '../components/BrandMark';
 import { DropOverlay } from '../components/DropOverlay';
 import { CursorDeskGlow, InteractiveCard, RevealOnScroll } from '../components/MotionPrimitives';
+import { StudioSelect } from '../components/StudioSelect';
 import { UserAvatar } from '../components/UserAvatar';
 import { t } from '../data/i18n';
 import { extractPdfToMarkdown } from '../engine/pdfImporter';
@@ -470,50 +471,62 @@ export const HomePage: React.FC<{ authChecked?: boolean }> = ({ authChecked = tr
         ]}
       />
 
-      {/* Top Navigation matching LandingPage & StudioHeader */}
-      <header className="sticky top-0 z-30 border-b-2 border-[#1e242b] bg-[#f7f5f0]/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
-          <Link to="/home" className="flex items-center gap-2 shrink-0" title={t(uiLanguage, 'navHome')}>
-            <BrandMark className="h-9 w-9" />
+      {/* Top Navigation matching Inkcraft's tactile stationery system */}
+      <header className="sticky top-0 z-30 border-b-2 border-[#1e242b] bg-[#f7f5f0]/95 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr]">
+          {/* Left: Brand */}
+          <Link
+            to="/home"
+            className="flex items-center gap-2.5 shrink-0 justify-self-start group"
+            title={t(uiLanguage, 'navHome')}
+          >
+            <BrandMark className="h-9 w-9 transition-transform duration-150 group-hover:-rotate-3" />
             <span className="text-lg font-extrabold tracking-tight text-[#1b2026]">
               {t(uiLanguage, 'brand')}
             </span>
           </Link>
 
-          <nav className="hidden md:flex items-center gap-1 text-sm font-bold text-[#1b2026]">
+          {/* Center: True-centered segmented navigation switcher */}
+          <nav
+            aria-label={t(uiLanguage, 'navHome')}
+            className="hidden md:flex items-center gap-1 rounded-xl border-2 border-[#1e242b] bg-[#ebe7dc] p-1 shadow-[2px_2px_0px_#1e242b] justify-self-center"
+          >
             <Link
               to="/home"
-              className="relative px-3.5 py-1.5 rounded-full"
+              aria-current="page"
+              className="relative flex items-center gap-1.5 rounded-lg px-3.5 py-1 text-[13px] font-extrabold text-[#1b2026]"
             >
               <motion.span
                 layoutId="home-nav-pill"
                 transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                className="absolute inset-0 -z-10 rounded-full bg-[#ecd66d]/75 border border-[#1e242b]/30"
+                className="absolute inset-0 rounded-lg border border-[#1e242b] bg-[#ecd66d] shadow-[1px_1px_0px_#1e242b]"
               />
               <span className="relative z-10">{t(uiLanguage, 'navHome')}</span>
             </Link>
             <Link
               to="/studio"
-              className="px-3.5 py-1.5 rounded-full transition-colors hover:text-[#2347a8]"
+              className="flex items-center gap-1.5 rounded-lg px-3.5 py-1 text-[13px] font-bold text-[#5c636d] transition-colors hover:bg-[#f7f5f0] hover:text-[#1b2026]"
             >
-              {t(uiLanguage, 'navStudio')}
+              <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t(uiLanguage, 'navStudio')}</span>
             </Link>
           </nav>
 
-          <div className="flex items-center gap-2">
+          {/* Right: Utility & primary action controls with uniform height */}
+          <div className="flex items-center gap-2 justify-self-end">
             <button
               type="button"
               onClick={() => setUiLanguage(uiLanguage === 'en' ? 'ar' : 'en')}
-              className="studio-btn flex items-center gap-1 bg-white px-2.5 py-1.5 text-xs font-bold text-[#1b2026]"
+              className="studio-btn flex h-9 items-center gap-1.5 bg-white px-3 text-xs font-bold text-[#1b2026]"
               title={t(uiLanguage, 'switchLang')}
             >
-              <Globe className="h-3.5 w-3.5" />
+              <Globe className="h-3.5 w-3.5 text-[#5c636d]" aria-hidden="true" />
               <span>{uiLanguage === 'en' ? 'العربية' : 'EN'}</span>
             </button>
 
             <Link
               to="/profile"
-              className="studio-btn flex items-center gap-1.5 bg-white px-3 py-1.5 text-xs sm:text-sm font-bold text-[#1b2026]"
+              className="studio-btn flex h-9 items-center gap-2 bg-white px-3 text-xs sm:text-[13px] font-bold text-[#1b2026]"
               title={`${t(uiLanguage, 'signedInAs')} ${user.email}`}
             >
               <UserAvatar
@@ -528,9 +541,9 @@ export const HomePage: React.FC<{ authChecked?: boolean }> = ({ authChecked = tr
             <button
               type="button"
               onClick={handleNewNote}
-              className="studio-btn flex items-center gap-1.5 bg-[#245c43] px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-bold text-white hover:bg-[#1d4d37]"
+              className="studio-btn flex h-9 items-center gap-1.5 bg-[#245c43] px-3 sm:px-3.5 text-xs sm:text-[13px] font-extrabold text-white hover:bg-[#1d4d37]"
             >
-              <Plus className="h-4 w-4" />
+              <Plus className="h-4 w-4" aria-hidden="true" />
               <span className="hidden sm:inline">{t(uiLanguage, 'homeNewNote')}</span>
             </button>
           </div>
@@ -654,7 +667,7 @@ export const HomePage: React.FC<{ authChecked?: boolean }> = ({ authChecked = tr
 
         {/* Filter, Search, Sort Toolbar */}
         <RevealOnScroll delay={0.05} y={14}>
-          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             {/* Filter pills */}
             <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border-2 border-[#1e242b] bg-[#f7f5f0] p-1.5 shadow-[2px_2px_0px_#1e242b]">
               {filterOptions.map((opt) => {
@@ -686,14 +699,16 @@ export const HomePage: React.FC<{ authChecked?: boolean }> = ({ authChecked = tr
 
             {/* Search + Sort + View toggle */}
             <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 min-w-[200px] sm:flex-initial sm:w-64">
+              <div className="relative flex-1 min-w-[235px] sm:flex-initial sm:w-72 md:w-80">
                 <Search className="pointer-events-none absolute top-1/2 start-3 h-4 w-4 -translate-y-1/2 text-[#5c636d]" />
                 <input
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t(uiLanguage, 'homeSearchPlaceholder')}
-                  className="w-full rounded-xl border-2 border-[#1e242b] bg-white ps-9 pe-8 py-2 text-xs sm:text-sm font-medium outline-none focus:ring-2 focus:ring-[#ecd66d]"
+                  className={`w-full rounded-xl border-2 border-[#1e242b] bg-white ps-9 py-2 text-xs sm:text-sm font-medium outline-none focus:ring-2 focus:ring-[#ecd66d] ${
+                    query ? 'pe-8' : 'pe-3.5'
+                  }`}
                 />
                 {query && (
                   <button
@@ -707,15 +722,17 @@ export const HomePage: React.FC<{ authChecked?: boolean }> = ({ authChecked = tr
                 )}
               </div>
 
-              <select
+              <StudioSelect<SortKind>
                 value={sort}
-                onChange={(e) => setSort(e.target.value as SortKind)}
-                className="rounded-xl border-2 border-[#1e242b] bg-white px-3 py-2 text-xs font-bold text-[#1b2026] outline-none focus:ring-2 focus:ring-[#ecd66d] cursor-pointer"
-              >
-                <option value="recent">{t(uiLanguage, 'homeSortRecent')}</option>
-                <option value="title">{t(uiLanguage, 'homeSortTitle')}</option>
-                <option value="words">{t(uiLanguage, 'homeSortWords')}</option>
-              </select>
+                onChange={setSort}
+                ariaLabel={t(uiLanguage, 'homeSortRecent')}
+                menuMinWidth={176}
+                options={[
+                  { value: 'recent', label: t(uiLanguage, 'homeSortRecent') },
+                  { value: 'title', label: t(uiLanguage, 'homeSortTitle') },
+                  { value: 'words', label: t(uiLanguage, 'homeSortWords') },
+                ]}
+              />
 
               <div className="flex items-center rounded-xl border-2 border-[#1e242b] bg-white p-0.5">
                 <button
