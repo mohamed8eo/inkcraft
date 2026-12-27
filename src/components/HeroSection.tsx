@@ -175,7 +175,7 @@ export const HeroSection: React.FC = () => {
           />
 
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t(uiLanguage, 'miniStudioHandwritingLabel')}>
+            <div className="flex flex-nowrap items-center gap-1 sm:gap-1.5 overflow-x-auto max-w-full" role="group" aria-label={t(uiLanguage, 'miniStudioHandwritingLabel')}>
               {heroFaces.map((face) => {
                 const isActive = effectiveFace.id === face.id;
                 const isArabicFace = face.script === 'arabic' || face.script === 'both';
