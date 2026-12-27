@@ -6,6 +6,7 @@ interface UserAvatarProps {
   name?: string;
   className?: string;
   iconClassName?: string;
+  size?: number;
 }
 
 export const UserAvatar: React.FC<UserAvatarProps> = ({
@@ -13,6 +14,7 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   name,
   className = 'h-5 w-5',
   iconClassName = 'h-4 w-4',
+  size = 96,
 }) => {
   const [failed, setFailed] = useState(false);
 
@@ -25,6 +27,8 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
       <img
         src={avatarUrl}
         alt={name ? `${name} avatar` : 'User avatar'}
+        width={size}
+        height={size}
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
         className={`${className} shrink-0 rounded-full object-cover border border-[#1e242b]/25`}
@@ -32,5 +36,5 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
     );
   }
 
-  return <User className={`${iconClassName} shrink-0`} />;
+  return <User className={`${iconClassName} shrink-0`} aria-hidden="true" />;
 };

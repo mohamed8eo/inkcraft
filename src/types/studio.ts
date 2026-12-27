@@ -252,6 +252,8 @@ export interface AuthUser {
   name: string;
   avatarUrl?: string;
   provider?: 'email' | 'google' | 'github' | 'demo';
+  /** Linked Supabase auth providers derived from `user.identities` (e.g. `['google']`, `['email']`). */
+  providers?: string[];
 }
 
 export interface StudioState {

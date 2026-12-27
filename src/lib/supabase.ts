@@ -35,11 +35,30 @@ export function mapSupabaseUser(u: User): AuthUser {
       ? rawProvider
       : 'email';
 
+  const identityProviders = Array.isArray(u.identities)
+    ? u.identities
+        .map((id) => id?.provider)
+        .filter((p): p is string => typeof p === 'string' && p.length > 0)
+    : [];
+  const metaProviders = Array.isArray(u.app_metadata?.providers)
+    ? u.app_metadata.providers.filter((p): p is string => typeof p === 'string' && p.length > 0)
+    : [];
+  const providers = Array.from(
+    new Set(
+      identityProviders.length > 0
+        ? identityProviders
+        : metaProviders.length > 0
+          ? metaProviders
+          : [provider]
+    )
+  );
+
   return {
     id: u.id,
     email: u.email ?? '',
     name: fullName,
     avatarUrl,
     provider,
+    providers,
   };
 }

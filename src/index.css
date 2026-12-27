@@ -75,6 +75,12 @@ body,
     box-shadow 0.12s cubic-bezier(0.22, 1, 0.36, 1),
     background-color 0.15s ease;
   cursor: pointer;
+  touch-action: manipulation;
+}
+
+.studio-btn:focus-visible {
+  outline: 2px solid var(--accent-cobalt);
+  outline-offset: 2px;
 }
 
 .studio-btn:hover:not(:disabled) {
