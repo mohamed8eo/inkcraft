@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, Globe } from 'lucide-react';
 import { BrandMark } from '../components/BrandMark';
 import { t } from '../data/i18n';
+import { openCookiePreferences } from '../lib/cookieConsent';
 import { useSeoMeta } from '../lib/seo';
 import { useStudioStore } from '../store/useStudioStore';
 
@@ -78,6 +79,16 @@ export const LegalPage: React.FC<{ kind: 'privacy' | 'terms' }> = ({ kind }) => 
                 {t(uiLanguage, 'privacyH3')}
               </h2>
               <p>{t(uiLanguage, 'privacyP3')}</p>
+
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={openCookiePreferences}
+                  className="studio-btn inline-flex h-9 items-center bg-[#fcf8e8] px-3.5 text-xs font-extrabold text-[#1b2026] hover:bg-[#ecd66d]"
+                >
+                  {t(uiLanguage, 'cookiePreferences')}
+                </button>
+              </div>
             </>
           ) : (
             <>

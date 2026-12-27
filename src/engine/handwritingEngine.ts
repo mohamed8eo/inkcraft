@@ -583,17 +583,56 @@ function drawWobblyLine(
   x2: number,
   y2: number,
   rng: () => number,
-  amplitude: number
+  amplitude: number,
+  overshoot = 0
 ): void {
-  const segs = Math.max(3, Math.round(Math.abs(x2 - x1) / 28));
-  ctx.beginPath();
-  ctx.moveTo(x1, y1 + (rng() - 0.5) * amplitude);
-  for (let i = 1; i <= segs; i++) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  if (len < 1) return;
+
+  // Unit direction & perpendicular normal so wobble works for horizontal, vertical & diagonal lines
+  const ux = dx / len;
+  const uy = dy / len;
+  const nx = -uy;
+  const ny = ux;
+
+  // Subtle endpoint overshoot like a pen stroke starting/ending slightly past the corner
+  const startExt = overshoot > 0 ? (rng() - 0.3) * overshoot : 0;
+  const endExt = overshoot > 0 ? (rng() - 0.3) * overshoot : 0;
+  const sx = x1 - ux * startExt;
+  const sy = y1 - uy * startExt;
+  const ex = x2 + ux * endExt;
+  const ey = y2 + uy * endExt;
+
+  const totalLen = Math.hypot(ex - sx, ey - sy);
+  const segs = Math.max(3, Math.round(totalLen / 34));
+  // Gentle overall bow so strokes never look ruler-straight
+  const bow = (rng() - 0.5) * amplitude * 1.45;
+  const startDrift = (rng() - 0.5) * amplitude * 0.7;
+  const endDrift = (rng() - 0.5) * amplitude * 0.7;
+
+  const pts: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i <= segs; i++) {
     const t = i / segs;
-    const x = x1 + (x2 - x1) * t;
-    const y = y1 + (y2 - y1) * t + (rng() - 0.5) * amplitude;
-    ctx.lineTo(x, y);
+    const baseOff = startDrift * (1 - t) + endDrift * t + Math.sin(t * Math.PI) * bow;
+    const jitter = (rng() - 0.5) * amplitude * 0.9;
+    const off = baseOff + jitter;
+    pts.push({
+      x: sx + (ex - sx) * t + nx * off,
+      y: sy + (ey - sy) * t + ny * off,
+    });
   }
+
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const midX = (pts[i].x + pts[i + 1].x) * 0.5;
+    const midY = (pts[i].y + pts[i + 1].y) * 0.5;
+    ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+  }
+  const last = pts[pts.length - 1];
+  ctx.lineTo(last.x, last.y);
   ctx.stroke();
 }
 
@@ -750,13 +789,20 @@ export async function renderPageToCanvas(
           ctx.translate(-midX, -(item.y + item.height / 2));
         }
       }
-      ctx.fillStyle = hexToRgba('#2b3340', 0.06);
-      ctx.strokeStyle = hexToRgba(ink, 0.35);
+      // Transparent by default so the paper shows through; only tint if user picks a color
+      if (manuscript.paper.codeBoxTint) {
+        ctx.fillStyle = hexToRgba(manuscript.paper.codeBoxTint, 0.22);
+        ctx.fillRect(item.left + 1, item.y + 1, item.width - 2, item.height - 2);
+      }
+      // Imperfect hand-drawn border instead of a rigid rounded rectangle
+      const lineWobble = 1.6 + r.level * 1.8;
+      ctx.strokeStyle = hexToRgba(ink, 0.45);
       ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.roundRect(item.left, item.y, item.width, item.height, 8);
-      ctx.fill();
-      ctx.stroke();
+      ctx.lineCap = 'round';
+      drawWobblyLine(ctx, item.left, item.y, item.left + item.width, item.y, rng, lineWobble, 2.2);
+      drawWobblyLine(ctx, item.left, item.y + item.height, item.left + item.width, item.y + item.height, rng, lineWobble, 2.2);
+      drawWobblyLine(ctx, item.left, item.y, item.left, item.y + item.height, rng, lineWobble, 2.2);
+      drawWobblyLine(ctx, item.left + item.width, item.y, item.left + item.width, item.y + item.height, rng, lineWobble, 2.2);
 
       const codeSize = Math.max(13, baseSize * 0.62);
       ctx.font = `400 ${Math.round(codeSize)}px 'JetBrains Mono', monospace`;
@@ -785,29 +831,39 @@ export async function renderPageToCanvas(
           ctx.translate(-midX, -(item.y + totalH / 2));
         }
       }
+
+      // Optional tint washes (transparent by default so head & body match the paper)
+      if (manuscript.paper.tableHeaderTint) {
+        ctx.fillStyle = hexToRgba(manuscript.paper.tableHeaderTint, 0.24);
+        ctx.fillRect(item.left + 1, item.y + 1, item.width - 2, item.rowHeight - 2);
+      }
+      if (manuscript.paper.tableBodyTint && item.rows.length > 0) {
+        ctx.fillStyle = hexToRgba(manuscript.paper.tableBodyTint, 0.18);
+        ctx.fillRect(
+          item.left + 1,
+          item.y + item.rowHeight + 1,
+          item.width - 2,
+          item.rows.length * item.rowHeight - 2
+        );
+      }
+
+      // Outer border + inner horizontal & vertical lines (imperfect hand-drawn strokes)
+      const lineWobble = 1.6 + r.level * 1.8;
       ctx.strokeStyle = hexToRgba(ink, 0.55);
       ctx.lineWidth = 1.4;
-
-      // Outer border + horizontal lines (slightly imperfect hand-drawn)
+      ctx.lineCap = 'round';
       for (let ri = 0; ri <= item.rows.length + 1; ri++) {
         const ly = item.y + ri * item.rowHeight;
-        drawWobblyLine(ctx, item.left, ly, item.left + item.width, ly, rng, 1.4);
+        drawWobblyLine(ctx, item.left, ly, item.left + item.width, ly, rng, lineWobble, 1.8);
       }
       for (let ci = 0; ci <= cols; ci++) {
         const lx = item.left + ci * colW;
-        ctx.beginPath();
-        ctx.moveTo(lx + (rng() - 0.5) * 1.4, item.y);
-        ctx.lineTo(lx + (rng() - 0.5) * 1.4, item.y + totalH);
-        ctx.stroke();
+        drawWobblyLine(ctx, lx, item.y, lx, item.y + totalH, rng, lineWobble, 1.8);
       }
 
       // Draw styled cell contents (supports bold/italic/underline/highlight/strike/code & custom Glyph Sets)
       const cellSize = Math.max(14, baseSize * 0.8);
       const drawRow = (cells: StyledSpan[][], ri: number, isHeader: boolean) => {
-        if (isHeader) {
-          ctx.fillStyle = hexToRgba('#ecd66d', 0.28);
-          ctx.fillRect(item.left + 1, item.y + 1, item.width - 2, item.rowHeight - 2);
-        }
         cells.forEach((spans, ci) => {
           const isRtlCell = item.direction === 'rtl';
           const colIdx = isRtlCell ? cols - 1 - ci : ci;

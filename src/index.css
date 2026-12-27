@@ -110,7 +110,8 @@ body,
       rgba(74, 99, 130, 0.14) 31px,
       rgba(74, 99, 130, 0.14) 32px
     );
-  background-position: 0 0, 0 12px;
+  background-position: 0 0, 0 1px;
+  background-attachment: local;
   line-height: 32px;
   caret-color: var(--accent-cobalt);
 }

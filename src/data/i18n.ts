@@ -98,6 +98,13 @@ export const UI_COPY = {
     paperHint: 'Write on a crisp procedural sheet for printing, or a desk notebook mockup.',
     uploadPhoto: 'Upload notebook photo',
     showPageNum: 'Show page numbers',
+    tablesAndCodeTitle: 'Tables & code blocks',
+    tablesAndCodeDesc: 'Matches the paper by default. Pick a subtle tint if you want shading.',
+    tableHeaderFill: 'Table header',
+    tableBodyFill: 'Table body',
+    codeBlockFill: 'Code block',
+    fillDefault: 'Default',
+    fillCustom: 'Custom',
     // Realism tab
     realismHint: 'Slide toward loose and the writing looks faster and more human.',
     tidy: 'Tidy',
@@ -546,6 +553,16 @@ export const UI_COPY = {
     ctxProfile: 'Profile',
     ctxSwitchLang: 'العربية',
     ctxCopied: 'Copied to clipboard',
+    // Cookie Consent Popup
+    cookieTitle: 'Cookies & privacy',
+    cookieDesc:
+      'Your notes always stay on your device. We use essential storage and optional cookies for analytics and non-intrusive ads that keep Inkcraft free.',
+    cookiePrivacyLink: 'Privacy Policy',
+    cookieAccept: 'Accept cookies',
+    cookieDeny: 'Deny',
+    cookiePreferences: 'Cookie preferences',
+    cookieStatusAccepted: 'Accepted',
+    cookieStatusDenied: 'Denied',
   },
   ar: {
     brand: 'إنك كرافت',
@@ -644,6 +661,13 @@ export const UI_COPY = {
     paperHint: 'اكتب على ورقة نظيفة للطباعة، أو نموذج دفتر واقعي.',
     uploadPhoto: 'ارفع صورة دفترك',
     showPageNum: 'إظهار رقم الصفحة',
+    tablesAndCodeTitle: 'الجداول وكتل الكود',
+    tablesAndCodeDesc: 'تظهر بلون الورقة افتراضياً. اختر لوناً خفيفاً إذا أردت تظليلاً.',
+    tableHeaderFill: 'رأس الجدول',
+    tableBodyFill: 'جسم الجدول',
+    codeBlockFill: 'كتلة الكود',
+    fillDefault: 'افتراضي',
+    fillCustom: 'مخصص',
     // Realism tab
     realismHint: 'حرّك نحو "حر" لتبدو الكتابة أسرع وأكثر طبيعية.',
     tidy: 'مرتّب',
@@ -1081,6 +1105,16 @@ export const UI_COPY = {
     ctxProfile: 'الملف الشخصي',
     ctxSwitchLang: 'English',
     ctxCopied: 'تم النسخ إلى الحافظة',
+    // Cookie Consent Popup
+    cookieTitle: 'ملفات الارتباط والخصوصية',
+    cookieDesc:
+      'تبقى ملاحظاتك دائماً على جهازك. نستخدم التخزين الأساسي وملفات ارتباط اختيارية للتحليلات والإعلانات غير المزعجة لإبقاء إنك كرافت مجانياً.',
+    cookiePrivacyLink: 'سياسة الخصوصية',
+    cookieAccept: 'قبول الكل',
+    cookieDeny: 'رفض',
+    cookiePreferences: 'تفضيلات ملفات الارتباط',
+    cookieStatusAccepted: 'مقبولة',
+    cookieStatusDenied: 'مرفوضة',
   },
 } as const;
 

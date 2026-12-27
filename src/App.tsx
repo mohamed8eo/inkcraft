@@ -3,6 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { Download, Eye, Loader2, PenLine, SlidersHorizontal } from 'lucide-react';
 import { Analytics } from '@vercel/analytics/react';
+import { CookieConsentBanner } from './components/CookieConsentBanner';
 import { CustomStudioModal } from './components/CustomStudioModal';
 import { InspectorPanel } from './components/InspectorPanel';
 import { LivePreview } from './components/LivePreview';
@@ -11,6 +12,7 @@ import { AuthPromptModal, DocumentsDrawer, ExportModal } from './components/Moda
 import { StudioContextMenu } from './components/StudioContextMenu';
 import { StudioHeader } from './components/StudioHeader';
 import { t } from './data/i18n';
+import { COOKIE_CONSENT_CHANGE_EVENT, getCookieConsent } from './lib/cookieConsent';
 import { useSeoMeta } from './lib/seo';
 import { mapSupabaseUser, supabase } from './lib/supabase';
 import { AuthPage } from './pages/AuthPage';
@@ -127,6 +129,15 @@ export function App() {
   const user = useStudioStore((s) => s.user);
   const setUser = useStudioStore((s) => s.setUser);
   const [authChecked, setAuthChecked] = useState(!supabase);
+  const [cookieChoice, setCookieChoice] = useState<'accepted' | 'denied' | null>(
+    () => getCookieConsent()?.status ?? null,
+  );
+
+  useEffect(() => {
+    const syncConsent = () => setCookieChoice(getCookieConsent()?.status ?? null);
+    window.addEventListener(COOKIE_CONSENT_CHANGE_EVENT, syncConsent);
+    return () => window.removeEventListener(COOKIE_CONSENT_CHANGE_EVENT, syncConsent);
+  }, []);
 
   useEffect(() => {
     hydrate();
@@ -193,7 +204,8 @@ export function App() {
           <Route path="/terms" element={<LegalPage kind="terms" />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-        <Analytics />
+        <CookieConsentBanner />
+        {cookieChoice === 'accepted' && <Analytics />}
       </BrowserRouter>
     </MotionConfig>
   );

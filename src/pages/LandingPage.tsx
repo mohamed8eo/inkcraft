@@ -20,6 +20,7 @@ import { StudioDemoSection } from '../components/StudioDemoSection';
 import { UserAvatar } from '../components/UserAvatar';
 import { HANDWRITING_FACES, INK_COLORS } from '../data/catalog';
 import { LANDING_LISTS, t } from '../data/i18n';
+import { openCookiePreferences } from '../lib/cookieConsent';
 import { useSeoMeta } from '../lib/seo';
 import { useStudioStore } from '../store/useStudioStore';
 
@@ -714,6 +715,15 @@ export const LandingPage: React.FC = () => {
                   <Link to="/terms" className="hover:text-white">
                     {t(uiLanguage, 'footerTermsOfUse')}
                   </Link>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={openCookiePreferences}
+                    className="hover:text-white cursor-pointer text-start"
+                  >
+                    {t(uiLanguage, 'cookiePreferences')}
+                  </button>
                 </li>
               </ul>
             </div>

@@ -46,6 +46,83 @@ const Toggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void }> = (
   </button>
 );
 
+const BLOCK_TINT_SWATCHES = ['#ecd66d', '#9ec5e8', '#9ed8b8', '#efb3b3', '#9aa2ad'];
+
+const TintRow: React.FC<{
+  label: string;
+  value?: string;
+  defaultLabel: string;
+  customLabel: string;
+  onChange: (hex: string | undefined) => void;
+}> = ({ label, value, defaultLabel, customLabel, onChange }) => {
+  const isDefault = !value;
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-[11px] font-bold text-[#1b2026]">
+        <span>{label}</span>
+        {!isDefault && (
+          <span
+            className="h-3 w-3 rounded-full border border-[#1e242b]/60"
+            style={{ backgroundColor: value }}
+          />
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          aria-pressed={isDefault}
+          onClick={() => onChange(undefined)}
+          className={`flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold transition-all cursor-pointer ${
+            isDefault
+              ? 'border-[#1e242b] bg-[#ecd66d]/40 ring-1 ring-[#1e242b] text-[#1b2026]'
+              : 'border-[#1e242b]/25 bg-white text-[#5c636d] hover:border-[#1e242b]'
+          }`}
+        >
+          <span
+            className="h-3 w-3 rounded-full border border-[#1e242b]/45"
+            style={{
+              backgroundImage:
+                'linear-gradient(135deg, transparent 42%, #942934 45%, #942934 55%, transparent 58%)',
+              backgroundColor: '#ffffff',
+            }}
+          />
+          <span>{defaultLabel}</span>
+        </button>
+
+        {BLOCK_TINT_SWATCHES.map((hex) => {
+          const selected = value?.toLowerCase() === hex.toLowerCase();
+          return (
+            <button
+              key={hex}
+              type="button"
+              aria-label={`${label} ${hex}`}
+              aria-pressed={selected}
+              onClick={() => onChange(hex)}
+              className={`h-5 w-5 rounded-full border transition-all cursor-pointer ${
+                selected
+                  ? 'border-[#1e242b] ring-2 ring-[#1e242b] ring-offset-1 ring-offset-[#f7f5f0]'
+                  : 'border-[#1e242b]/30 hover:border-[#1e242b]'
+              }`}
+              style={{ backgroundColor: hex }}
+            />
+          );
+        })}
+
+        <label className="flex items-center gap-1 rounded-full border border-dashed border-[#1e242b]/40 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-[#1b2026] cursor-pointer hover:border-[#1e242b]">
+          <input
+            type="color"
+            aria-label={`${label} ${customLabel}`}
+            value={value ?? '#ecd66d'}
+            onChange={(e) => onChange(e.target.value)}
+            className="h-3 w-3 cursor-pointer border-0 bg-transparent p-0"
+          />
+          <span>{customLabel}</span>
+        </label>
+      </div>
+    </div>
+  );
+};
+
 const StudioSlider: React.FC<{
   value: number;
   min: number;
@@ -995,6 +1072,41 @@ export const InspectorPanel: React.FC = () => {
                 <Toggle
                   checked={active.paper.showPageNumber}
                   onChange={(v) => updatePaper({ showPageNumber: v })}
+                />
+              </div>
+
+              <div className="space-y-3 rounded-xl border border-[#1e242b]/20 bg-[#f7f5f0]/80 p-3">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-[#1b2026]">
+                    {t(uiLanguage, 'tablesAndCodeTitle')}
+                  </div>
+                  <p className="text-[10.5px] leading-snug text-[#5c636d]">
+                    {t(uiLanguage, 'tablesAndCodeDesc')}
+                  </p>
+                </div>
+
+                <TintRow
+                  label={t(uiLanguage, 'tableHeaderFill')}
+                  value={active.paper.tableHeaderTint}
+                  defaultLabel={t(uiLanguage, 'fillDefault')}
+                  customLabel={t(uiLanguage, 'fillCustom')}
+                  onChange={(hex) => updatePaper({ tableHeaderTint: hex })}
+                />
+
+                <TintRow
+                  label={t(uiLanguage, 'tableBodyFill')}
+                  value={active.paper.tableBodyTint}
+                  defaultLabel={t(uiLanguage, 'fillDefault')}
+                  customLabel={t(uiLanguage, 'fillCustom')}
+                  onChange={(hex) => updatePaper({ tableBodyTint: hex })}
+                />
+
+                <TintRow
+                  label={t(uiLanguage, 'codeBlockFill')}
+                  value={active.paper.codeBoxTint}
+                  defaultLabel={t(uiLanguage, 'fillDefault')}
+                  customLabel={t(uiLanguage, 'fillCustom')}
+                  onChange={(hex) => updatePaper({ codeBoxTint: hex })}
                 />
               </div>
             </div>

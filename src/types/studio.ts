@@ -209,6 +209,12 @@ export interface PaperConfig {
   lineColor: string;
   marginLineColor: string;
   showPageNumber: boolean;
+  /** Optional tint fill for table header row (undefined = transparent / matches paper) */
+  tableHeaderTint?: string;
+  /** Optional tint fill for table body rows (undefined = transparent / matches paper) */
+  tableBodyTint?: string;
+  /** Optional tint fill for code blocks (undefined = transparent / matches paper) */
+  codeBoxTint?: string;
 }
 
 export interface LookPreset {
