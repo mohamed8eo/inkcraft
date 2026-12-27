@@ -23,6 +23,17 @@
   box-sizing: border-box;
 }
 
+/* Clear, consistent keyboard focus indicator across Studio controls */
+:is(button, a, input, select, [role='button'], [role='switch']):focus-visible {
+  outline: 2.5px solid var(--accent-cobalt);
+  outline-offset: 2px;
+}
+
+textarea.ruled-editor:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent-cobalt);
+}
+
 /* Warm stationery highlighter selection matching Inkcraft's palette */
 ::selection {
   background-color: rgba(236, 214, 109, 0.72);

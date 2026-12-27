@@ -223,137 +223,152 @@ export const MarkdownEditor: React.FC = () => {
         <StudioTooltip label={t(uiLanguage, 'toolHeading')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolHeading')}
             onClick={() => wrapSelection('## ', '', t(uiLanguage, 'toolHeading'))}
             className={toolBtnClass}
           >
-            <Heading2 className="h-4 w-4" />
+            <Heading2 className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
         <StudioTooltip label={t(uiLanguage, 'toolBold')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolBold')}
             onClick={() => wrapSelection('**', '**', t(uiLanguage, 'toolBold'))}
             className={toolBtnClass}
           >
-            <Bold className="h-4 w-4" />
+            <Bold className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
         <StudioTooltip label={t(uiLanguage, 'toolItalic')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolItalic')}
             onClick={() => wrapSelection('*', '*', t(uiLanguage, 'toolItalic'))}
             className={toolBtnClass}
           >
-            <Italic className="h-4 w-4" />
+            <Italic className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
         <StudioTooltip label={t(uiLanguage, 'toolUnderline')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolUnderline')}
             onClick={() => wrapSelection('<u>', '</u>', t(uiLanguage, 'toolUnderline'))}
             className={toolBtnClass}
           >
-            <Underline className="h-4 w-4" />
+            <Underline className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
         <StudioTooltip label={t(uiLanguage, 'toolStrike')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolStrike')}
             onClick={() => wrapSelection('~~', '~~', t(uiLanguage, 'toolStrike'))}
             className={toolBtnClass}
           >
-            <Strikethrough className="h-4 w-4" />
+            <Strikethrough className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
         <StudioTooltip label={t(uiLanguage, 'toolHighlight')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolHighlight')}
             onClick={() => wrapSelection('==', '==', t(uiLanguage, 'toolHighlight'))}
             className={toolBtnClass}
           >
-            <Highlighter className="h-4 w-4 text-[#9a7b00]" />
+            <Highlighter className="h-4 w-4 text-[#9a7b00]" aria-hidden="true" />
           </button>
         </StudioTooltip>
 
-        <span className="mx-1 h-5 w-px bg-[#1e242b]/20" />
+        <span className="mx-1 h-5 w-px bg-[#1e242b]/20" aria-hidden="true" />
 
         <StudioTooltip label={t(uiLanguage, 'toolBullet')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolBullet')}
             onClick={() => insertBlock('- First item\n- Second item')}
             className={toolBtnClass}
           >
-            <List className="h-4 w-4" />
+            <List className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
         <StudioTooltip label={t(uiLanguage, 'toolNumbered')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolNumbered')}
             onClick={() => insertBlock('1. First step\n2. Second step')}
             className={toolBtnClass}
           >
-            <ListOrdered className="h-4 w-4" />
+            <ListOrdered className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
         <StudioTooltip label={t(uiLanguage, 'toolChecklist')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolChecklist')}
             onClick={() => insertBlock('- [x] Done task\n- [ ] Next task')}
             className={toolBtnClass}
           >
-            <CheckSquare className="h-4 w-4" />
+            <CheckSquare className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
         <StudioTooltip label={t(uiLanguage, 'toolQuote')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolQuote')}
             onClick={() => wrapSelection('> ', '', t(uiLanguage, 'toolQuote'))}
             className={toolBtnClass}
           >
-            <Quote className="h-4 w-4" />
+            <Quote className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
         <StudioTooltip label={t(uiLanguage, 'toolTable')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolTable')}
             onClick={() =>
               insertBlock('| Column 1 | Column 2 |\n| --- | --- |\n| Value A | Value B |')
             }
             className={toolBtnClass}
           >
-            <Table className="h-4 w-4" />
+            <Table className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
         <StudioTooltip label={t(uiLanguage, 'toolCode')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolCode')}
             onClick={() => insertBlock('```\ncode block\n```')}
             className={toolBtnClass}
           >
-            <Code className="h-4 w-4" />
+            <Code className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
         <StudioTooltip label={t(uiLanguage, 'toolHr')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolHr')}
             onClick={() => insertBlock('---')}
             className={toolBtnClass}
           >
-            <Minus className="h-4 w-4" />
+            <Minus className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
         <StudioTooltip label={t(uiLanguage, 'toolPageBreak')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolPageBreak')}
             onClick={() => insertBlock('---page---')}
             className={toolBtnClass}
           >
-            <Scissors className="h-4 w-4" />
+            <Scissors className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
         <StudioTooltip label={t(uiLanguage, 'toolCleanLines')} side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolCleanLines')}
             onClick={() => {
               const cleaned = active.content
                 .replace(/\r\n/g, '\n')
@@ -364,30 +379,32 @@ export const MarkdownEditor: React.FC = () => {
             }}
             className={toolBtnClass}
           >
-            <Sparkles className="h-4 w-4" />
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
 
-        <span className="mx-1 h-5 w-px bg-[#1e242b]/20" />
+        <span className="mx-1 h-5 w-px bg-[#1e242b]/20" aria-hidden="true" />
 
         <StudioTooltip label={t(uiLanguage, 'toolUndo')} shortcut="Ctrl+Z" side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolUndo')}
             disabled={!canUndo}
             onClick={undoContent}
             className={`${toolBtnClass} disabled:opacity-35`}
           >
-            <Undo2 className="h-4 w-4" />
+            <Undo2 className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
         <StudioTooltip label={t(uiLanguage, 'toolRedo')} shortcut="Ctrl+Shift+Z" side="bottom">
           <button
             type="button"
+            aria-label={t(uiLanguage, 'toolRedo')}
             disabled={!canRedo}
             onClick={redoContent}
             className={`${toolBtnClass} disabled:opacity-35`}
           >
-            <Redo2 className="h-4 w-4" />
+            <Redo2 className="h-4 w-4" aria-hidden="true" />
           </button>
         </StudioTooltip>
 
@@ -505,8 +522,11 @@ export const MarkdownEditor: React.FC = () => {
           {words.toLocaleString()} {t(uiLanguage, 'words')} · {chars.toLocaleString()}{' '}
           {t(uiLanguage, 'chars')}
         </span>
-        <span className="flex items-center gap-1 text-[#245c43]">
-          <Lock className="h-3 w-3" />
+        <span
+          className="flex items-center gap-1 text-[#245c43]"
+          title={t(uiLanguage, 'privacyNoteTip')}
+        >
+          <Lock className="h-3 w-3" aria-hidden="true" />
           <span className="hidden sm:inline">{t(uiLanguage, 'privacyNote')}</span>
         </span>
       </div>

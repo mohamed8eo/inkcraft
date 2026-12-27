@@ -64,17 +64,17 @@ const StudioWorkspace: React.FC = () => {
       {/* Mobile / Tablet Focused Single-Pane Studio */}
       <main className="flex flex-1 flex-col p-3 pb-20 lg:hidden">
         {activeMobileTab === 'write' && (
-          <div className="h-[calc(100vh-9.5rem)]">
+          <div className="h-[calc(100dvh-9.5rem)]">
             <MarkdownEditor />
           </div>
         )}
         {activeMobileTab === 'preview' && (
-          <div className="h-[calc(100vh-9.5rem)]">
+          <div className="h-[calc(100dvh-9.5rem)]">
             <LivePreview />
           </div>
         )}
         {activeMobileTab === 'style' && (
-          <div className="h-[calc(100vh-9.5rem)]">
+          <div className="h-[calc(100dvh-9.5rem)]">
             <InspectorPanel />
           </div>
         )}

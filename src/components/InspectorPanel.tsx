@@ -39,8 +39,8 @@ const Toggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void }> = (
     }`}
   >
     <span
-      className={`absolute top-0.5 h-4 w-4 rounded-full border border-[#1e242b] bg-white transition-transform ${
-        checked ? 'left-[22px]' : 'left-0.5'
+      className={`absolute top-0.5 h-4 w-4 rounded-full border border-[#1e242b] bg-white transition-all ${
+        checked ? 'start-[22px]' : 'start-0.5'
       }`}
     />
   </button>
@@ -173,6 +173,27 @@ export const InspectorPanel: React.FC = () => {
   const saveCustomLook = useStudioStore((s) => s.saveCustomLook);
 
   const [showAllColors, setShowAllColors] = useState(false);
+  const [looksOpen, setLooksOpen] = useState(() => {
+    try {
+      return window.localStorage.getItem('inkcraft_looks_open') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleLooksOpen = () => {
+    setLooksOpen((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('inkcraft_looks_open', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+  const hasLiveInspectorAd = Boolean(
+    import.meta.env.VITE_ADSENSE_CLIENT && import.meta.env.VITE_ADSENSE_SLOT_INSPECTOR
+  );
   const [faceSearch, setFaceSearch] = useState('');
   const [scriptFilter, setScriptFilter] = useState<ScriptFilter>('all');
   const [onlyFavs, setOnlyFavs] = useState(false);
@@ -386,13 +407,16 @@ export const InspectorPanel: React.FC = () => {
     },
   ];
 
-  const primaryInks = INK_COLORS.filter((c) => c.isPrimary);
-  const shownInks = showAllColors ? INK_COLORS : primaryInks;
+  const allLooks = [...LOOK_PRESETS, ...customLooks];
+  const activeLook = allLooks.find((l) => l.id === activeLookId) ?? null;
+  const activeInkObj = INK_COLORS.find(
+    (c) => c.hex.toLowerCase() === active.typography.inkColor.toLowerCase()
+  );
   const sizePresets = [20, 24, 28, 32, 36, 42];
 
   return (
     <aside
-      className="studio-card relative flex h-full min-h-[480px] overflow-hidden"
+      className="studio-card relative flex h-full min-h-0 lg:min-h-[420px] overflow-hidden"
       onDragEnter={handleDragEnter}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -423,52 +447,86 @@ export const InspectorPanel: React.FC = () => {
       />
       {/* Main Tab Body */}
       <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
-        {/* One-tap Looks Strip */}
-        <div className="border-b-2 border-[#1e242b] bg-[#ebe7da] px-3 py-2.5">
-          <div
-            className="mb-1.5 text-[15px] font-semibold text-[#2347a8]"
-            style={{ fontFamily: uiLanguage === 'ar' ? 'inherit' : "'Caveat', cursive", fontSize: uiLanguage === 'ar' ? 13 : 19 }}
+        {/* Collapsible One-tap Looks Strip */}
+        <div className="border-b-2 border-[#1e242b] bg-[#ebe7da] px-3 py-2">
+          <button
+            type="button"
+            onClick={toggleLooksOpen}
+            aria-expanded={looksOpen}
+            className="flex w-full items-center justify-between gap-2 text-start cursor-pointer"
           >
-            {t(uiLanguage, 'readyLooks')}
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {[...LOOK_PRESETS, ...customLooks].map((look) => {
-              const selected = activeLookId === look.id;
-              return (
-                <button
-                  key={look.id}
-                  type="button"
-                  onClick={() => applyLookPreset(look.id)}
-                  className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer ${
-                    selected
-                      ? 'border-[#1e242b] bg-[#ecd66d] text-[#1b2026] shadow-[1.5px_1.5px_0px_#1e242b]'
-                      : 'border-[#1e242b]/25 bg-[#f7f5f0] text-[#1b2026] hover:border-[#1e242b]'
-                  }`}
-                >
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className="font-semibold text-[#2347a8] truncate"
+                style={{ fontFamily: uiLanguage === 'ar' ? 'inherit' : "'Caveat', cursive", fontSize: uiLanguage === 'ar' ? 12.5 : 18, lineHeight: 1.15 }}
+              >
+                {t(uiLanguage, 'readyLooks')}
+              </span>
+              {!looksOpen && activeLook && (
+                <span className="flex items-center gap-1 rounded-full border border-[#1e242b]/30 bg-[#ecd66d]/85 px-2 py-0.5 text-[10px] font-bold text-[#1b2026] shrink-0">
                   <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: look.dotColor }}
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: activeLook.dotColor }}
                   />
-                  <span>{uiLanguage === 'ar' ? look.nameAr : look.name}</span>
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              onClick={() => {
-                if (!user) {
-                  openAuthPrompt(t(uiLanguage, 'authPromptSaveLook'));
-                  return;
-                }
-                const name = window.prompt(t(uiLanguage, 'saveLookPrompt'), t(uiLanguage, 'saveLookDefault'));
-                if (name && name.trim()) saveCustomLook(name);
-              }}
-              className="flex items-center gap-1 rounded-full border border-dashed border-[#1e242b]/45 bg-white px-2.5 py-1 text-[11px] font-bold text-[#2347a8] hover:border-[#1e242b] cursor-pointer"
-            >
-              <Plus className="h-3 w-3" />
-              <span>{t(uiLanguage, 'save')}</span>
-            </button>
-          </div>
+                  <span className="max-w-[100px] truncate">
+                    {uiLanguage === 'ar' ? activeLook.nameAr : activeLook.name}
+                  </span>
+                </span>
+              )}
+            </div>
+            <span className="flex items-center gap-1 text-[10.5px] font-bold text-[#5c636d] shrink-0">
+              <span className="hidden sm:inline">
+                {looksOpen ? t(uiLanguage, 'hideLooks') : t(uiLanguage, 'showLooks')}
+              </span>
+              {looksOpen ? (
+                <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+              )}
+            </span>
+          </button>
+
+          {looksOpen && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {allLooks.map((look) => {
+                const selected = activeLookId === look.id;
+                return (
+                  <button
+                    key={look.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => applyLookPreset(look.id)}
+                    className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition-all cursor-pointer ${
+                      selected
+                        ? 'border-[#1e242b] bg-[#ecd66d] text-[#1b2026] shadow-[1.5px_1.5px_0px_#1e242b]'
+                        : 'border-[#1e242b]/25 bg-[#f7f5f0] text-[#1b2026] hover:border-[#1e242b]'
+                    }`}
+                  >
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: look.dotColor }}
+                    />
+                    <span>{uiLanguage === 'ar' ? look.nameAr : look.name}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  if (!user) {
+                    openAuthPrompt(t(uiLanguage, 'authPromptSaveLook'));
+                    return;
+                  }
+                  const name = window.prompt(t(uiLanguage, 'saveLookPrompt'), t(uiLanguage, 'saveLookDefault'));
+                  if (name && name.trim()) saveCustomLook(name);
+                }}
+                className="flex items-center gap-1 rounded-full border border-dashed border-[#1e242b]/45 bg-white px-2.5 py-1 text-[11px] font-bold text-[#2347a8] hover:border-[#1e242b] cursor-pointer"
+              >
+                <Plus className="h-3 w-3" aria-hidden="true" />
+                <span>{t(uiLanguage, 'save')}</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Active Panel Header */}
@@ -504,59 +562,74 @@ export const InspectorPanel: React.FC = () => {
           {/* HANDWRITING & INK */}
           {activeTab === 'handwriting' && (
             <>
+              {/* Simplified ink row — primary 5 quick dots live above the preview */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[#1b2026]">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[#1b2026] min-w-0">
                     <span>{t(uiLanguage, 'ink')}</span>
                     <span
-                      className="h-4 w-4 rounded-full border border-[#1e242b]"
+                      className="h-4 w-4 shrink-0 rounded-full border border-[#1e242b]"
                       style={{ backgroundColor: active.typography.inkColor }}
                     />
+                    <span className="truncate text-[11px] font-semibold text-[#5c636d]">
+                      {activeInkObj
+                        ? uiLanguage === 'ar'
+                          ? activeInkObj.nameAr
+                          : activeInkObj.name
+                        : active.typography.inkColor}
+                    </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowAllColors((v) => !v)}
-                    className="text-[11px] font-bold text-[#2347a8] hover:underline cursor-pointer"
-                  >
-                    {showAllColors
-                      ? t(uiLanguage, 'hideColors')
-                      : t(uiLanguage, 'allColors')}
-                  </button>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <label className="flex items-center gap-1 rounded-full border border-dashed border-[#1e242b]/40 bg-white px-2 py-0.5 text-[10.5px] font-semibold cursor-pointer hover:border-[#1e242b]">
+                      <input
+                        type="color"
+                        aria-label={t(uiLanguage, 'custom')}
+                        value={active.typography.inkColor}
+                        onChange={(e) => updateTypography({ inkColor: e.target.value })}
+                        className="h-3.5 w-3.5 cursor-pointer border-0 bg-transparent p-0"
+                      />
+                      <span>{t(uiLanguage, 'custom')}</span>
+                    </label>
+                    <button
+                      type="button"
+                      aria-expanded={showAllColors}
+                      onClick={() => setShowAllColors((v) => !v)}
+                      className="text-[11px] font-bold text-[#2347a8] hover:underline cursor-pointer"
+                    >
+                      {showAllColors
+                        ? t(uiLanguage, 'hideColors')
+                        : t(uiLanguage, 'allColors')}
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {shownInks.map((c) => {
-                    const selected =
-                      active.typography.inkColor.toLowerCase() === c.hex.toLowerCase();
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => updateTypography({ inkColor: c.hex })}
-                        className={`flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
-                          selected
-                            ? 'border-[#1e242b] bg-[#ecd66d]/40 ring-1 ring-[#1e242b]'
-                            : 'border-[#1e242b]/25 bg-white hover:border-[#1e242b]'
-                        }`}
-                      >
-                        <span
-                          className="h-3.5 w-3.5 rounded-full border border-black/15"
-                          style={{ backgroundColor: c.hex }}
-                        />
-                        <span>{uiLanguage === 'ar' ? c.nameAr : c.name}</span>
-                      </button>
-                    );
-                  })}
-                  <label className="flex items-center gap-1 rounded-full border border-dashed border-[#1e242b]/40 bg-white px-2 py-1 text-[11px] font-semibold cursor-pointer hover:border-[#1e242b]">
-                    <input
-                      type="color"
-                      value={active.typography.inkColor}
-                      onChange={(e) => updateTypography({ inkColor: e.target.value })}
-                      className="h-3.5 w-3.5 cursor-pointer border-0 bg-transparent p-0"
-                    />
-                    <span>{t(uiLanguage, 'custom')}</span>
-                  </label>
-                </div>
+                {showAllColors && (
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {INK_COLORS.map((c) => {
+                      const selected =
+                        active.typography.inkColor.toLowerCase() === c.hex.toLowerCase();
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => updateTypography({ inkColor: c.hex })}
+                          className={`flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] font-semibold transition-all cursor-pointer ${
+                            selected
+                              ? 'border-[#1e242b] bg-[#ecd66d]/40 ring-1 ring-[#1e242b]'
+                              : 'border-[#1e242b]/25 bg-white hover:border-[#1e242b]'
+                          }`}
+                        >
+                          <span
+                            className="h-3.5 w-3.5 rounded-full border border-black/15"
+                            style={{ backgroundColor: c.hex }}
+                          />
+                          <span>{uiLanguage === 'ar' ? c.nameAr : c.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
 
               <div className="border-t border-[#1e242b]/15 pt-3 space-y-2.5">
@@ -620,8 +693,9 @@ export const InspectorPanel: React.FC = () => {
                       type="text"
                       value={faceSearch}
                       onChange={(e) => setFaceSearch(e.target.value)}
+                      aria-label={t(uiLanguage, 'searchFaces')}
                       placeholder={t(uiLanguage, 'searchFaces')}
-                      className="w-full rounded-lg border border-[#1e242b]/35 bg-white py-1.5 ps-8 pe-2 text-xs outline-none focus:border-[#1e242b]"
+                      className="w-full rounded-lg border border-[#1e242b]/35 bg-white py-1.5 ps-8 pe-2 text-xs focus:border-[#1e242b]"
                     />
                   </div>
                   <StudioSelect<ScriptFilter>
@@ -639,6 +713,8 @@ export const InspectorPanel: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setOnlyFavs((v) => !v)}
+                    aria-label={t(uiLanguage, 'favorites')}
+                    aria-pressed={onlyFavs}
                     title={t(uiLanguage, 'favorites')}
                     className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-colors cursor-pointer ${
                       onlyFavs
@@ -646,7 +722,7 @@ export const InspectorPanel: React.FC = () => {
                         : 'border-[#1e242b]/35 bg-white text-[#5c636d]'
                     }`}
                   >
-                    <Star className={`h-3.5 w-3.5 ${onlyFavs ? 'fill-current' : ''}`} />
+                    <Star className={`h-3.5 w-3.5 ${onlyFavs ? 'fill-current' : ''}`} aria-hidden="true" />
                   </button>
                 </div>
 
@@ -704,9 +780,13 @@ export const InspectorPanel: React.FC = () => {
                         key={f.id}
                         role="button"
                         tabIndex={0}
+                        aria-pressed={selected}
                         onClick={() => selectFace(f.id)}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') selectFace(f.id);
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            selectFace(f.id);
+                          }
                         }}
                         className={`relative flex flex-col justify-between rounded-xl border-2 p-2.5 text-center transition-all cursor-pointer ${
                           selected
@@ -1386,13 +1466,15 @@ export const InspectorPanel: React.FC = () => {
           )}
         </div>
 
-        {/* Respectful compact ad slot pinned cleanly below inspector scroll */}
-        <div className="border-t border-[#1e242b]/15 bg-[#f3f1ea] px-2.5 py-2">
-          <AdSlot
-            slotId={import.meta.env.VITE_ADSENSE_SLOT_INSPECTOR as string | undefined}
-            format="compact"
-          />
-        </div>
+        {/* Respectful compact ad slot — rendered only when a live ad is configured */}
+        {hasLiveInspectorAd && (
+          <div className="border-t border-[#1e242b]/15 bg-[#f3f1ea] px-2.5 py-2">
+            <AdSlot
+              slotId={import.meta.env.VITE_ADSENSE_SLOT_INSPECTOR as string | undefined}
+              format="compact"
+            />
+          </div>
+        )}
       </div>
 
       {/* Vertical Category Rail */}

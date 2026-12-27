@@ -21,8 +21,10 @@ import {
 import { computeFatigueSample } from './realismCurve';
 import { parseMarkdownToBlocks, spansToPlainText, type DocBlock, type StyledSpan } from './markdownParser';
 import {
+  applyKeepOutsToSpan,
   applyPostPaperEffects,
   drawPaperBackground,
+  getHandKeepOutRects,
   getMarginBoxPx,
   getMockupHandOverlayUrl,
   getMockupImageUrl,
@@ -55,6 +57,9 @@ export interface RenderedLine {
   listIndent?: number;
   isFirstLineOfBlock?: boolean;
   isLastLineOfBlock?: boolean;
+  /** Adjusted horizontal bounds when wrapping around a foreground hand overlay */
+  lineLeft?: number;
+  lineRightEdge?: number;
 }
 
 export interface PageLayoutItem {
@@ -174,36 +179,6 @@ function tokenizeSpans(
   return tokens;
 }
 
-function wrapTokens(
-  tokens: WordToken[],
-  maxWidth: number,
-  spaceWidth: number
-): WordToken[][] {
-  const lines: WordToken[][] = [];
-  let current: WordToken[] = [];
-  let x = 0;
-
-  for (const tok of tokens) {
-    if (tok.text === '\n') {
-      lines.push(current);
-      current = [];
-      x = 0;
-      continue;
-    }
-    const nextW = tok.width + (current.length > 0 ? spaceWidth : 0);
-    if (current.length > 0 && x + nextW > maxWidth) {
-      lines.push(current);
-      current = [tok];
-      x = tok.width;
-    } else {
-      current.push(tok);
-      x += nextW;
-    }
-  }
-  if (current.length > 0) lines.push(current);
-  return lines;
-}
-
 /**
  * Compute the natural body font size for a manuscript when sitting on a ruled line grid.
  * When `autoSize` is enabled on photographed mockups, scales text proportionally to the
@@ -260,6 +235,7 @@ export function paginateManuscript(
   let currentItems: PageDrawable[] = [];
 
   let box = getMarginBoxPx(manuscript.margins, pageIndex, manuscript.paper);
+  let keepOuts = getHandKeepOutRects(manuscript.paper, pageIndex, customMockups);
   let lineGrid = resolvePageLineGrid(
     manuscript.paper,
     customMockups,
@@ -332,6 +308,7 @@ export function paginateManuscript(
     pageIndex++;
     currentItems = [];
     box = getMarginBoxPx(manuscript.margins, pageIndex, manuscript.paper);
+    keepOuts = getHandKeepOutRects(manuscript.paper, pageIndex, customMockups);
     lineGrid = resolvePageLineGrid(
       manuscript.paper,
       customMockups,
@@ -382,7 +359,9 @@ export function paginateManuscript(
 
     if (block.kind === 'hr') {
       ensureVerticalSpace(baseLineH * 0.8);
-      currentItems.push({ type: 'hr', y: y - baseLineH * 0.2, left: box.left, width: box.width });
+      const hrY = y - baseLineH * 0.2;
+      const span = applyKeepOutsToSpan(box.left, box.left + box.width, hrY - 6, hrY + 6, keepOuts);
+      currentItems.push({ type: 'hr', y: hrY, left: span.left, width: span.width });
       if (lineGrid) {
         gridIdx += 1;
         syncYFromGrid();
@@ -395,17 +374,19 @@ export function paginateManuscript(
     if (block.kind === 'signature') {
       const sigH = Math.max(58, baseLineH * 2.1);
       ensureVerticalSpace(sigH);
+      const startY = y - baseLineH * 0.3;
+      const span = applyKeepOutsToSpan(box.left, box.left + box.width, startY, startY + sigH, keepOuts);
       const ruledLine = lineGrid ? lineGrid.lines[Math.min(gridIdx, lineGrid.lines.length - 1)] : undefined;
       currentItems.push({
         type: 'signature',
-        y: y - baseLineH * 0.3,
-        left: box.left,
-        width: Math.min(240, box.width * 0.52),
+        y: startY,
+        left: span.left,
+        width: Math.min(240, span.width * 0.52),
         height: sigH,
         direction: globalDir,
         ruledLine,
       });
-      advanceToY(y - baseLineH * 0.3 + sigH + (lineGrid ? baseLineH * 0.25 : paraGap));
+      advanceToY(startY + sigH + (lineGrid ? baseLineH * 0.25 : paraGap));
       continue;
     }
 
@@ -416,12 +397,13 @@ export function paginateManuscript(
       const boxH = rawLines.length * codeLineH + 24;
       ensureVerticalSpace(boxH);
       const startY = y - baseLineH * 0.55;
+      const span = applyKeepOutsToSpan(box.left, box.left + box.width, startY, startY + boxH, keepOuts);
       const ruledLine = lineGrid ? lineGrid.lines[Math.min(gridIdx, lineGrid.lines.length - 1)] : undefined;
       currentItems.push({
         type: 'code-box',
         y: startY,
-        left: box.left,
-        width: box.width,
+        left: span.left,
+        width: span.width,
         height: boxH,
         lines: rawLines,
         lineHeight: codeLineH,
@@ -436,12 +418,13 @@ export function paginateManuscript(
       const totalH = (block.rows.length + 1) * rowH + 12;
       ensureVerticalSpace(totalH);
       const startY = y - baseLineH * 0.55;
+      const span = applyKeepOutsToSpan(box.left, box.left + box.width, startY, startY + totalH, keepOuts);
       const ruledLine = lineGrid ? lineGrid.lines[Math.min(gridIdx, lineGrid.lines.length - 1)] : undefined;
       currentItems.push({
         type: 'table',
         y: startY,
-        left: box.left,
-        width: box.width,
+        left: span.left,
+        width: span.width,
         headers: block.headers,
         rows: block.rows,
         rowHeight: rowH,
@@ -489,7 +472,6 @@ export function paginateManuscript(
     // Reserve breathing room for per-word spacing/scale jitter so words never clip at the right margin
     const r = manuscript.realism;
     const jitterReserve = 12 + r.scaleJitter * 14 + (r.corrections ? 28 : 0);
-    const maxW = Math.max(120, box.width - indent - jitterReserve);
 
     measureCtx.font = getFontString(face, size, isHeading);
     const spaceW = Math.max(5, measureCtx.measureText(' ').width + manuscript.typography.wordSpacing);
@@ -503,17 +485,57 @@ export function paginateManuscript(
       manuscript.typography.wordSpacing,
       secondaryFace
     );
-    const wrapped = wrapTokens(tokens, maxW, worstCaseSpaceW);
-
     if (isHeading && currentItems.length > 0 && !lineGrid) {
       y += paraGap * 0.6;
     }
 
-    wrapped.forEach((lineWords, li) => {
+    // Wrap tokens line-by-line so lines overlapping a foreground hand corner narrow cleanly
+    // instead of being hidden behind fingers/thumb.
+    let tokenCursor = 0;
+    let lineIdxInBlock = 0;
+    const isLineLast = (endIdx: number) => endIdx >= tokens.length;
+
+    while (tokenCursor < tokens.length) {
       // Reserve full descender + baseline jitter clearance so bottom lines never cross the paper edge
       ensureSpace(size * 0.55 + r.baselineJitter * 6);
       const ruledLine = lineGrid ? lineGrid.lines[Math.min(gridIdx, lineGrid.lines.length - 1)] : undefined;
       const lineY = ruledLine ? ruledLine.yMid + (lineGrid?.baselineOffsetPx ?? 0) : y;
+      const span = applyKeepOutsToSpan(
+        box.left,
+        box.left + box.width,
+        lineY - size * 0.95,
+        lineY + size * 0.35,
+        keepOuts
+      );
+      const lineMaxW = Math.max(96, span.width - indent - jitterReserve);
+
+      // Consume tokens that fit on this line
+      const lineWords: WordToken[] = [];
+      let lineW = 0;
+      let hitNewline = false;
+      while (tokenCursor < tokens.length) {
+        const tok = tokens[tokenCursor];
+        if (tok.text === '\n') {
+          tokenCursor++;
+          hitNewline = true;
+          break;
+        }
+        const nextW = tok.width + (lineWords.length > 0 ? worstCaseSpaceW : 0);
+        if (lineWords.length > 0 && lineW + nextW > lineMaxW) {
+          break;
+        }
+        lineWords.push(tok);
+        lineW += nextW;
+        tokenCursor++;
+      }
+
+      if (lineWords.length === 0 && !hitNewline) {
+        // Safety guard against infinite loop on empty tokens
+        tokenCursor++;
+        continue;
+      }
+
+      const isLast = isLineLast(tokenCursor);
       currentItems.push({
         type: 'line',
         y: lineY,
@@ -526,26 +548,29 @@ export function paginateManuscript(
           direction: blockDir,
           words: lineWords,
           bulletPrefix:
-            isList && li === 0
+            isList && lineIdxInBlock === 0
               ? block.checked !== undefined
                 ? undefined
                 : block.ordered
                   ? `${block.index}.`
                   : '•'
               : undefined,
-          checked: isList && li === 0 ? block.checked : undefined,
+          checked: isList && lineIdxInBlock === 0 ? block.checked : undefined,
           listIndent: isList ? block.indent : undefined,
-          isFirstLineOfBlock: li === 0,
-          isLastLineOfBlock: li === wrapped.length - 1,
+          isFirstLineOfBlock: lineIdxInBlock === 0,
+          isLastLineOfBlock: isLast,
+          lineLeft: span.left,
+          lineRightEdge: span.rightEdge,
         },
       });
+      lineIdxInBlock++;
       if (lineGrid) {
         gridIdx++;
         syncYFromGrid();
       } else {
         y += lineH;
       }
-    });
+    }
 
     if (lineGrid) {
       // Reserve an extra line under H1 headings on dense photographed rules so tall Arabic strokes never collide
@@ -965,6 +990,8 @@ export async function renderPageToCanvas(
     // Standard handwritten line
     const line = item.line;
     const isRtl = line.direction === 'rtl';
+    const effLeft = line.lineLeft ?? box.left;
+    const effRightEdge = line.lineRightEdge ?? CANONICAL_PAGE_WIDTH - box.right;
     const indent = (line.kind === 'blockquote' ? 26 : line.kind === 'list-item' ? 28 : 0) + (line.listIndent ?? 0) * 22;
     const isHeading = line.kind === 'heading';
     const scaleFactor =
@@ -993,7 +1020,7 @@ export async function renderPageToCanvas(
       ctx.save();
       ctx.strokeStyle = hexToRgba(ink, 0.55);
       ctx.lineWidth = 3;
-      const bx = isRtl ? CANONICAL_PAGE_WIDTH - box.right - 8 : box.left + 8;
+      const bx = isRtl ? effRightEdge - 8 : effLeft + 8;
       const bPt = getPointOnLine(item.ruledLine, item.y, bx, isRtl);
       ctx.beginPath();
       ctx.moveTo(bx + (rng() - 0.5) * 1.2, bPt.y - fontSize * 0.85);
@@ -1005,7 +1032,7 @@ export async function renderPageToCanvas(
     // List bullet or hand-drawn checkbox
     if (line.kind === 'list-item' && line.isFirstLineOfBlock) {
       ctx.save();
-      const bx = isRtl ? CANONICAL_PAGE_WIDTH - box.right - 16 : box.left + 6;
+      const bx = isRtl ? effRightEdge - 16 : effLeft + 6;
       const bPt = getPointOnLine(item.ruledLine, item.y, bx, isRtl);
       if (line.checked !== undefined) {
         // Hand-drawn checkbox
@@ -1044,8 +1071,8 @@ export async function renderPageToCanvas(
     const spaceWidth = Math.max(5, ctx.measureText(' ').width + manuscript.typography.wordSpacing);
 
     let cursorX = isRtl
-      ? CANONICAL_PAGE_WIDTH - box.right - indent
-      : box.left + indent;
+      ? effRightEdge - indent
+      : effLeft + indent;
 
     const lineStartX = cursorX;
     let lineEndX = cursorX;
@@ -1096,10 +1123,10 @@ export async function renderPageToCanvas(
       const gapJitter =
         (rng() - 0.5) * r.spacingJitter * fatigue.spacingMult * (isArabicWord ? 3.2 : 5.2);
       const alpha = Math.max(
-        0.54,
+        0.72,
         Math.min(
-          useMultiplyInk ? 0.88 : 1,
-          ((useMultiplyInk ? 0.82 : 0.92) - rng() * r.opacityJitter * 0.22) * fatigue.inkAlphaMult
+          useMultiplyInk ? 0.98 : 1,
+          ((useMultiplyInk ? 0.94 : 0.96) - rng() * r.opacityJitter * 0.16) * fatigue.inkAlphaMult
         )
       );
 
@@ -1160,7 +1187,7 @@ export async function renderPageToCanvas(
 
       ctx.translate(centerX, wPt.y + yJitter);
       ctx.rotate(wPt.angle + angle);
-      ctx.fillStyle = hexToRgba(ink, w.bold || isHeading ? Math.min(useMultiplyInk ? 0.93 : 1, alpha + 0.06) : alpha);
+      ctx.fillStyle = hexToRgba(ink, w.bold || isHeading ? Math.min(1, alpha + 0.05) : alpha);
       ctx.direction = isArabicWord ? 'rtl' : 'ltr';
       ctx.textAlign = 'center';
 
@@ -1182,7 +1209,7 @@ export async function renderPageToCanvas(
           wSize,
           manuscript.typography.letterSpacing,
           ink,
-          w.bold || isHeading ? Math.min(useMultiplyInk ? 0.93 : 1, alpha + 0.06) : alpha,
+          w.bold || isHeading ? Math.min(1, alpha + 0.05) : alpha,
           Boolean(w.bold || isHeading),
           wordFace.glyphSet!,
           rng,
@@ -1322,8 +1349,8 @@ export async function renderPageToCanvas(
     const darkness = activeLighting?.darkness ?? 0.15;
     const baseSoftness = activeLighting?.softness ?? 0.52;
 
-    // Downscale->upscale pass softly matches the photograph's natural JPEG/sensor resolution
-    const photoScale = Math.max(0.62, Math.min(0.84, 0.84 - darkness * 0.14 - (blend - 1) * 0.1));
+    // Downscale->upscale pass keeps subtle optical match without washing out handwriting strokes
+    const photoScale = Math.max(0.82, Math.min(0.96, 0.96 - darkness * 0.08 - (blend - 1) * 0.06));
     const lowCanvas = document.createElement('canvas');
     lowCanvas.width = Math.max(1, Math.round(W * scale * photoScale));
     lowCanvas.height = Math.max(1, Math.round(H * scale * photoScale));
@@ -1332,11 +1359,11 @@ export async function renderPageToCanvas(
     lowCtx.imageSmoothingQuality = 'high';
     lowCtx.drawImage(inkCanvas, 0, 0, lowCanvas.width, lowCanvas.height);
 
-    // On darker/dimmer photos, soften ink contrast and slightly reduce opacity so ink merges with paper shadows
-    const blurPx = (baseSoftness * (0.75 + darkness * 0.65) * blend * scale).toFixed(2);
-    const contrastVal = Math.max(0.76, Math.min(0.98, 0.96 - darkness * 0.16)).toFixed(2);
-    const brightnessLift = Math.min(1.18, 1 + darkness * 0.16).toFixed(2);
-    const inkAlpha = Math.max(0.66, Math.min(0.94, 0.93 - darkness * 0.14 * blend));
+    // Preserve crisp, readable ink contrast while still blending naturally into photographed paper
+    const blurPx = (baseSoftness * (0.32 + darkness * 0.25) * blend * scale).toFixed(2);
+    const contrastVal = Math.max(0.96, Math.min(1.12, 1.08 - darkness * 0.06)).toFixed(2);
+    const brightnessLift = Math.min(1.04, 1 + darkness * 0.03).toFixed(2);
+    const inkAlpha = Math.max(0.88, Math.min(0.99, 0.98 - darkness * 0.06 * blend));
 
     mainCtx.imageSmoothingEnabled = true;
     mainCtx.imageSmoothingQuality = 'high';

@@ -330,6 +330,11 @@ export const MOCKUP_PAPER_OPTIONS: Array<{
   recommendedMargins?: { top: number; right: number; bottom: number; left: number };
   /** Exact measured physical paper edges in mm (0..210 wide, 0..297 tall) so text never spills onto the desk/fabric */
   paperBoundsMm?: { top: number; right: number; bottom: number; left: number };
+  /**
+   * Canonical 840x1188 pixel rectangles (pre-flip) covered by foreground hand/fingers.
+   * Lines and blocks overlapping these bands wrap or shrink so the hand never hides text.
+   */
+  handKeepOuts?: Array<{ x1: number; y1: number; x2: number; y2: number }>;
 }> = [
   {
     id: 'spiral-desk',
@@ -342,6 +347,7 @@ export const MOCKUP_PAPER_OPTIONS: Array<{
     alternateHandByPage: true,
     recommendedMargins: { top: 40, right: 26, bottom: 38, left: 34 },
     paperBoundsMm: { top: 34, right: 21, bottom: 34, left: 26 },
+    handKeepOuts: [{ x1: 688, y1: 718, x2: 840, y2: 1188 }],
   },
   {
     id: 'sewn-notebook',
@@ -365,6 +371,7 @@ export const MOCKUP_PAPER_OPTIONS: Array<{
     alternateHandByPage: true,
     recommendedMargins: { top: 43, right: 29, bottom: 44, left: 28 },
     paperBoundsMm: { top: 38, right: 24, bottom: 40, left: 23 },
+    handKeepOuts: [{ x1: 0, y1: 938, x2: 197, y2: 1188 }],
   },
   {
     id: 'warm-parchment',

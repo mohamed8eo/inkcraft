@@ -451,3 +451,59 @@ export function getMarginBoxPx(
     height: Math.max(180, CANONICAL_PAGE_HEIGHT - top - bottom),
   };
 }
+
+export interface KeepOutRect {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+/**
+ * Returns mirror-aware canonical 840x1188 keep-out rectangles for foreground hand overlays
+ * on a given paper & page index so pagination never hides ink beneath fingers.
+ */
+export function getHandKeepOutRects(
+  paper: PaperConfig | undefined,
+  pageIndex: number,
+  customMockups?: CustomMockup[]
+): KeepOutRect[] {
+  if (!paper || paper.category !== 'mockup') return [];
+  const opt = MOCKUP_PAPER_OPTIONS.find((m) => m.id === paper.mockupKind);
+  if (!opt?.handKeepOuts?.length) return [];
+  const flipX = shouldFlipMockupHorizontally(paper, pageIndex, customMockups);
+  if (!flipX) return opt.handKeepOuts;
+  return opt.handKeepOuts.map((r) => ({
+    x1: CANONICAL_PAGE_WIDTH - r.x2,
+    y1: r.y1,
+    x2: CANONICAL_PAGE_WIDTH - r.x1,
+    y2: r.y2,
+  }));
+}
+
+/**
+ * Intersects a vertical band [yTop, yBottom] with any hand keep-out rectangles and
+ * returns adjusted left/right bounds in canonical page coordinates.
+ */
+export function applyKeepOutsToSpan(
+  left: number,
+  rightEdge: number,
+  yTop: number,
+  yBottom: number,
+  keepOuts: KeepOutRect[],
+  padPx = 6
+): { left: number; rightEdge: number; width: number } {
+  let l = left;
+  let r = rightEdge;
+  const midPage = CANONICAL_PAGE_WIDTH / 2;
+  for (const ko of keepOuts) {
+    if (yBottom <= ko.y1 || yTop >= ko.y2) continue;
+    const koCenter = (ko.x1 + ko.x2) / 2;
+    if (koCenter < midPage) {
+      l = Math.max(l, ko.x2 + padPx);
+    } else {
+      r = Math.min(r, ko.x1 - padPx);
+    }
+  }
+  return { left: l, rightEdge: r, width: Math.max(80, r - l) };
+}
