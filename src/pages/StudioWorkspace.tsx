@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Download, Eye, PenLine, SlidersHorizontal } from 'lucide-react';
 import { CustomStudioModal } from '../components/CustomStudioModal';
 import { InspectorPanel } from '../components/InspectorPanel';
@@ -11,8 +11,21 @@ import { useSeoMeta } from '../lib/seo';
 import { useStudioStore } from '../store/useStudioStore';
 import type { MobileTab } from '../types/studio';
 
+const STUDIO_GOOGLE_FONTS_URL =
+  'https://fonts.googleapis.com/css2?family=Architects+Daughter&family=Aref+Ruqaa:wght@700&family=Amiri:ital,wght@0,400;0,700;1,400&family=El+Messiri:wght@400;500;600;700&family=Gloria+Hallelujah&family=Gulzar&family=Harmattan:wght@400;500;600;700&family=Homemade+Apple&family=Indie+Flower&family=JetBrains+Mono:wght@400;500&family=Kalam:wght@300;700&family=Katibeh&family=Lateef:wght@400;500;600;700&family=Marhey:wght@400;500;600;700&family=Nothing+You+Could+Do&family=Patrick+Hand&family=Playpen+Sans+Arabic:wght@400;500;600;700&family=Rakkas&family=Reenie+Beanie&family=Scheherazade+New:wght@400;500;600;700&family=Shadows+Into+Light&family=Sue+Ellen+Francisco&display=swap';
+
 export const StudioWorkspace: React.FC = () => {
   const uiLanguage = useStudioStore((s) => s.uiLanguage);
+
+  // Load full Studio handwriting font catalog lazily so "/" stays fast & self-hosted
+  useEffect(() => {
+    if (document.querySelector('link[data-inkcraft-studio-fonts]')) return;
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = STUDIO_GOOGLE_FONTS_URL;
+    link.setAttribute('data-inkcraft-studio-fonts', 'true');
+    document.head.appendChild(link);
+  }, []);
 
   useSeoMeta({
     title: t(uiLanguage, 'studioSeoTitle'),

@@ -190,7 +190,7 @@ export const HeroSection: React.FC = () => {
                     disabled={disabledForArabic}
                     onClick={() => setSelectedFaceId(face.id)}
                     title={disabledForArabic ? t(uiLanguage, 'heroArabicFontHint') : face.name}
-                    className={`hero-pill rounded-lg border-2 px-2.5 py-1 text-sm leading-tight cursor-pointer ${
+                    className={`hero-pill inline-flex h-8 items-center whitespace-nowrap rounded-lg border-2 px-2.5 text-sm leading-none cursor-pointer ${
                       isActive
                         ? 'border-[#1e242b] bg-[#ecd66d] text-[#1b2026] shadow-[2px_2px_0px_#1e242b]'
                         : disabledForArabic
